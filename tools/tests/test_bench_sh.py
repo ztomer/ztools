@@ -29,7 +29,7 @@ WAIT = 20
 
 
 class _Health(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):  # noqa: N802 (the stdlib's name)
+    def do_GET(self):
         code = 200 if self.path == "/health" else 404
         self.send_response(code)
         self.end_headers()

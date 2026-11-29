@@ -31,6 +31,10 @@ line-length = 100
 #     decorative.
 # What IS selected is calibrated: every rule here has been seen red on this tree.
 select = ["E", "F", "W", "I", "UP", "B", "PLW", "BLE"]
+# The house set (gates_of_heck docs/config/GOH_RUFF_CONFIG_PARITY.md, gates/ruff_house.py):
+# goh's python gate refuses a repo whose own config does not select it (from 2026-12-07).
+# Selected 2026-11-29 on 0 findings beyond two now-unused `# noqa: N802` directives (RUF100).
+extend-select = ["B", "BLE", "C4", "E", "F", "I", "PIE", "PLE", "PLW", "RUF", "SIM", "UP", "W"]
 
 [tool.pytest.ini_options]
 testpaths = ["tools/tests"]

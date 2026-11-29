@@ -23,7 +23,7 @@ CHECK = REPO / "tools" / "check_osaurus_door.py"
 
 
 class _Server(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):  # noqa: N802 (the stdlib's name)
+    def do_GET(self):
         if self.path == "/health":
             body = b'{"status":"ok"}'
         elif self.path == "/v1/models":
