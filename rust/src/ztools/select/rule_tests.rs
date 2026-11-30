@@ -89,36 +89,90 @@ fn refusal_and_speed_floors_gate() {
     assert_eq!(gate_failures("think", &crawl, &m("i", 1.0), &R).len(), 1);
 }
 
+/// Owner 2026-11-17 "2. c" (LM.RULEGAPS part 1): the grader score with a
+/// stated noise margin is a second measure, so a slower model that clearly
+/// scores higher wins the slot; speed alone used to keep it out.
 #[test]
-fn a_second_measure_must_agree() {
+fn a_slower_candidate_that_clearly_scores_higher_wins_on_the_grader_score() {
     let i = m("i", 70.0);
     let slow = Measure {
-        seconds: Some(11.0),
+        seconds: Some(30.0),
         ..m("c", 90.0)
     };
     let j = judge("think", &slow, &i, &R);
-    assert!(!j.wins && j.why.contains("no second measure"), "{j:?}");
+    assert!(j.wins, "{j:?}");
+    assert!(
+        j.second
+            .as_deref()
+            .unwrap()
+            .starts_with("grader score +20.0"),
+        "{j:?}"
+    );
+    assert_eq!(decide("think", &i, &[slow], &R).chosen, "c");
+    let just_inside = Measure {
+        seconds: Some(30.0),
+        ..m("c", 72.9)
+    };
+    assert!(second_measure(&just_inside, &i, &R).is_none());
+    let noisy = Measure {
+        sd: 2.0,
+        ..m("c", 73.5)
+    };
+    assert!(
+        second_measure(
+            &Measure {
+                seconds: Some(30.0),
+                ..noisy
+            },
+            &i,
+            &R
+        )
+        .is_none(),
+        "the noise margin grows with the spread: 2*2.0 > 3.5"
+    );
+}
+
+#[test]
+fn a_second_measure_must_agree() {
+    let i = Measure {
+        refusal: Some(0.125),
+        ..m("i", 85.0)
+    };
+    let slow = Measure {
+        seconds: Some(11.0),
+        refusal: Some(0.0),
+        ..m("c", 84.0)
+    };
+    let j = judge("think", &slow, &i, &R);
+    assert!(
+        j.band && !j.wins && j.why.contains("no second measure"),
+        "{j:?}"
+    );
     let graded = Measure {
         grader: Some(0.5),
         ..slow.clone()
     };
-    assert!(second_measure(&graded, &i).unwrap().starts_with("grader"));
+    assert!(
+        second_measure(&graded, &i, &R)
+            .unwrap()
+            .starts_with("grader")
+    );
     let hebrew = Measure {
         nominated: true,
-        hebrew: Some(90.0),
+        hebrew: Some(84.0),
         ..slow
     };
     let i_he = Measure {
-        hebrew: Some(90.0),
+        hebrew: Some(84.0),
         ..i.clone()
     };
     assert!(
-        second_measure(&hebrew, &i_he)
+        second_measure(&hebrew, &i_he, &R)
             .unwrap()
             .starts_with("nominated")
     );
     assert!(
-        second_measure(&hebrew, &i).is_none(),
+        second_measure(&hebrew, &i, &R).is_none(),
         "Hebrew unmeasured on I"
     );
 }

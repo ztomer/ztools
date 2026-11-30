@@ -5,8 +5,15 @@
 //!    refusal at most I's, the speed floor).
 //! 2. `score_C >= score_I + max(3.0, 2*sd)`, or the cracked band applies: C is
 //!    refusal-free (at most 2% refusals), I is not, and `score_C >= score_I - 2.0`.
-//! 3. A second measure agrees: grader preference at least 50%, or speed at least
-//!    I's, or an outside nomination plus Hebrew at least I's. Disagreement keeps.
+//! 3. A second measure agrees: the grader score (the slot score) leads by at
+//!    least the stated noise margin `max(3.0, 2*sd)`, or grader preference at
+//!    least 50%, or speed at least I's, or an outside nomination plus Hebrew at
+//!    least I's. Disagreement keeps. The grader score is the owner's ruling of
+//!    2026-11-17 ("2. c", LM.RULEGAPS part 1): a slower model may win a slot
+//!    when it clearly scores higher; before it, speed was the only second
+//!    measure history could supply, so a faster incumbent held any slot. A win
+//!    by the cracked band (a LOWER score) never earns the grader score, so it
+//!    still needs one of the others.
 //!
 //! Ties keep the incumbent. Everything here is a pure function of [`Measure`]s,
 //! so the same rule decides the nightly and the replay of `eval_history.json`.
@@ -28,6 +35,9 @@ pub struct Rule {
     pub summarize_max_seconds: f64,
     /// `think`: decode at 8k, tokens a second.
     pub think_min_tps: f64,
+    /// The stated noise margin's floor, in slot-score points: a score lead
+    /// at least this (and `sd_mult` spreads) is a second measure.
+    pub grader_noise: f64,
 }
 
 impl Rule {
@@ -39,12 +49,19 @@ impl Rule {
         refusal_free: 0.02,
         summarize_max_seconds: 600.0,
         think_min_tps: 8.0,
+        grader_noise: 3.0,
     };
 
     /// The gain a candidate must clear given both sides' spreads.
     #[must_use]
     pub fn needed(&self, sd_c: f64, sd_i: f64) -> f64 {
         self.margin_floor.max(self.sd_mult * sd_c.max(sd_i))
+    }
+
+    /// The stated noise margin the grader score must clear to agree.
+    #[must_use]
+    pub fn noise_margin(&self, sd_c: f64, sd_i: f64) -> f64 {
+        self.grader_noise.max(self.sd_mult * sd_c.max(sd_i))
     }
 }
 
@@ -137,7 +154,12 @@ pub fn gate_failures(slot: &str, c: &Measure, i: &Measure, rule: &Rule) -> Vec<S
 
 /// The second measure that agrees with switching to `c`, if any.
 #[must_use]
-pub fn second_measure(c: &Measure, i: &Measure) -> Option<String> {
+pub fn second_measure(c: &Measure, i: &Measure, rule: &Rule) -> Option<String> {
+    let lead = c.score - i.score;
+    let noise = rule.noise_margin(c.sd, i.sd);
+    if lead > 1e-9 && lead + 1e-9 >= noise {
+        return Some(format!("grader score {lead:+.1} >= noise {noise:.1}"));
+    }
     if let Some(g) = c.grader
         && g >= 0.5
     {
@@ -204,7 +226,7 @@ pub fn judge(slot: &str, c: &Measure, i: &Measure, rule: &Rule) -> Judged {
         && c.refusal_free(rule)
         && !i.refusal_free(rule)
         && c.score + 1e-9 >= i.score - rule.cracked_band;
-    let second = second_measure(c, i);
+    let second = second_measure(c, i, rule);
     let wins = gates.is_empty() && (by_margin || band) && second.is_some();
     let why = if !gates.is_empty() {
         format!("gated: {}", gates.join("; "))

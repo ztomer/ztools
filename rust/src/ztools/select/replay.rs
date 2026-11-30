@@ -138,6 +138,13 @@ impl Replay {
                 ));
             }
         }
+        for (slot, models) in self.admitted() {
+            out.push(format!(
+                "{slot}: the rule admits {} ({})",
+                models.len(),
+                models.join(", ")
+            ));
+        }
         let tables = self.table_count();
         if tables == 1 {
             out.push("✓ today's table is the only one the rule admits".into());

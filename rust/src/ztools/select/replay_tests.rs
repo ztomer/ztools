@@ -88,57 +88,37 @@ fn names(v: &[&str]) -> Vec<String> {
 }
 
 /// Every table the rule admits over today's history, slot by slot. Today's is
-/// NOT the only one: with speed the only second measure history supplies, no
-/// slower model can unseat a faster incumbent however much better it scores
-/// (LM.RULEGAPS part 1, an owner question), so a fast weak model holds a slot
-/// once seated. Pinned in full, so a rule change that shifts any admission
-/// goes red here even when today's table still reproduces.
+/// one of 24: what is left are ties inside the noise margin that no second
+/// measure breaks (think: gemma-4-e4b +1.0 and faster; vlm: two models level
+/// at 100; json: the crack level in the cracked band; summarize: foundation,
+/// faster, which raptor's `summarize_factual_accuracy` gate cannot unseat).
+/// Before the owner's ruling on the grader score (LM.RULEGAPS part 1) it was
+/// 648: a fast weak model, once seated, held any slot. Pinned in full, so a
+/// rule change that shifts any admission goes red even when today's table
+/// still reproduces.
 #[test]
 fn the_replay_lists_every_table_the_rule_admits() {
     let r = replay(&input(), &Rule::DESIGN);
     let want: BTreeMap<String, Vec<String>> = [
-        (
-            "filename",
-            names(&[
-                "qwen3.8-27b-jang_6d-crack",
-                "gemma-4-e4b-it-8bit",
-                "lfm2.5-350m-optiq-4bit",
-                "raptor-v0.5-8b-a1b-jang_6m",
-            ]),
-        ),
+        ("filename", names(&["qwen3.8-27b-jang_6d-crack"])),
         (
             "json",
-            names(&[
-                "raptor-v0.5-8b-a1b-jang_6m",
-                "lfm2.5-350m-optiq-4bit",
-                "qwen3.8-27b-jang_6d-crack",
-            ]),
+            names(&["raptor-v0.5-8b-a1b-jang_6m", "qwen3.8-27b-jang_6d-crack"]),
         ),
         (
             "summarize",
-            names(&[
-                "raptor-v0.5-8b-a1b-jang_6m",
-                "foundation",
-                "lfm2.5-350m-optiq-4bit",
-            ]),
+            names(&["raptor-v0.5-8b-a1b-jang_6m", "foundation"]),
         ),
         (
             "think",
-            names(&[
-                "qwen3.8-27b-jang_6d-crack",
-                "gemma-4-e4b-it-8bit",
-                "lfm2.5-350m-optiq-4bit",
-            ]),
+            names(&["qwen3.8-27b-jang_6d-crack", "gemma-4-e4b-it-8bit"]),
         ),
         (
             "vlm",
             names(&[
                 "qwen3.8-27b-jang_6d-crack",
-                "foundation",
                 "gemma-4-12b-it-mxfp8",
                 "gemma-4-e4b-it-8bit",
-                "lfm2.5-350m-optiq-4bit",
-                "raptor-v0.5-8b-a1b-jang_6m",
             ]),
         ),
     ]
@@ -146,7 +126,7 @@ fn the_replay_lists_every_table_the_rule_admits() {
     .map(|(k, v)| (k.to_string(), v))
     .collect();
     assert_eq!(r.admitted(), want, "{}", r.lines().join("\n"));
-    assert_eq!(r.table_count(), 4 * 3 * 3 * 3 * 6);
+    assert_eq!(r.table_count(), 2 * 2 * 2 * 3);
     let lines = r.lines();
     for (slot, models) in &want {
         for m in &models[1..] {
@@ -157,7 +137,7 @@ fn the_replay_lists_every_table_the_rule_admits() {
     assert!(
         lines
             .iter()
-            .any(|l| l.contains("the rule admits 648 tables"))
+            .any(|l| l.contains("the rule admits 24 tables"))
     );
 }
 
@@ -187,7 +167,8 @@ fn every_rejected_alternative_is_listed_with_its_challenger() {
     };
     assert_eq!(
         think("raptor-v0.5-8b-a1b-jang_6m").chosen,
-        "gemma-4-e4b-it-8bit"
+        "qwen3.8-27b-jang_6d-crack",
+        "slower, and the grader score unseats raptor"
     );
     assert!(
         !think("gemma-4-e4b-it-8bit").switched(),

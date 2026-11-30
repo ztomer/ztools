@@ -30,6 +30,10 @@ fn installed_names(root: &Path) -> Vec<String> {
 
 /// Replay the rule; exit 1 unless it reproduces `[best_models]`.
 ///
+/// It prints each slot's decision, every alternative the rule admits or
+/// rejects, and how many models (and whole tables) it admits per slot; an
+/// ambiguous slot is reported, not fatal.
+///
 /// # Errors
 /// An [`Exit`] when the replay does not reproduce, or a fixture is unreadable.
 pub fn replay(
