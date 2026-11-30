@@ -6,14 +6,17 @@
 //! 2. `score_C >= score_I + max(3.0, 2*sd)`, or the cracked band applies: C is
 //!    refusal-free (at most 2% refusals), I is not, and `score_C >= score_I - 2.0`.
 //! 3. A second measure agrees: the grader score (the slot score) leads by at
-//!    least the stated noise margin `max(3.0, 2*sd)`, or grader preference at
-//!    least 50%, or speed at least I's, or an outside nomination plus Hebrew at
-//!    least I's. Disagreement keeps. The grader score is the owner's ruling of
+//!    least the stated noise margin `max(3.0, 2*sd)`, or speed at least I's,
+//!    or an outside nomination plus Hebrew at least I's. Disagreement keeps.
+//!    The grader score is the owner's ruling of
 //!    2026-11-17 ("2. c", LM.RULEGAPS part 1): a slower model may win a slot
 //!    when it clearly scores higher; before it, speed was the only second
 //!    measure history could supply, so a faster incumbent held any slot. A win
 //!    by the cracked band (a LOWER score) never earns the grader score, so it
-//!    still needs one of the others.
+//!    still needs one of the others. A blind pairwise grader preference was
+//!    once a clause here too; nothing ever measured it, so it was removed
+//!    (LM.GRADERINERT) and `rule_tests` fails on any Measure field the rule
+//!    reads that no producer fills.
 //!
 //! Ties keep the incumbent. Everything here is a pure function of [`Measure`]s,
 //! so the same rule decides the nightly and the replay of `eval_history.json`.
@@ -86,8 +89,6 @@ pub struct Measure {
     pub max_seconds: Option<f64>,
     /// Decode tokens a second at 8k, from `osaurus bench`.
     pub decode_tps: Option<f64>,
-    /// Blind pairwise grader preference for this model over the incumbent, 0..=1.
-    pub grader: Option<f64>,
     /// An outside source nominated it.
     pub nominated: bool,
     /// The Hebrew tasks' mean.
@@ -159,11 +160,6 @@ pub fn second_measure(c: &Measure, i: &Measure, rule: &Rule) -> Option<String> {
     let noise = rule.noise_margin(c.sd, i.sd);
     if lead > 1e-9 && lead + 1e-9 >= noise {
         return Some(format!("grader score {lead:+.1} >= noise {noise:.1}"));
-    }
-    if let Some(g) = c.grader
-        && g >= 0.5
-    {
-        return Some(format!("grader {:.0}%", g * 100.0));
     }
     if let (Some(sc), Some(si)) = (c.seconds, i.seconds)
         && sc <= si
