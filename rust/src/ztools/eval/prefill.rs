@@ -151,3 +151,41 @@ fn uuid_hex() -> String {
     let pid = std::process::id();
     format!("{nanos:032x}{pid:08x}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caps(signals: &SignalStore) -> &serde_json::Value {
+        &signals["m"]["_capabilities"]
+    }
+
+    #[test]
+    fn a_measured_rate_is_recorded_and_counted_per_sample() {
+        // Recording a sample reads the GPU lock's owner.
+        let _env = crate::test_env::TestEnv::new();
+        let mut signals = SignalStore::new();
+        record_prefill_rate(&mut signals, "m", Some(1200.0));
+        assert_eq!(caps(&signals)["prefill_samples"], 1);
+        assert!(caps(&signals)["prefill_chars_per_sec"].as_f64().is_some());
+        record_prefill_rate(&mut signals, "m", Some(1400.0));
+        assert_eq!(caps(&signals)["prefill_samples"], 2);
+    }
+
+    #[test]
+    fn no_rate_or_a_non_positive_one_records_nothing() {
+        let mut signals = SignalStore::new();
+        record_prefill_rate(&mut signals, "m", None);
+        record_prefill_rate(&mut signals, "m", Some(0.0));
+        record_prefill_rate(&mut signals, "m", Some(-3.0));
+        assert_empty!(signals);
+    }
+
+    #[test]
+    fn a_probe_tag_is_the_clock_then_the_pid_in_hex() {
+        let tag = uuid_hex();
+        assert_eq!(tag.len(), 40);
+        assert!(tag.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(tag.ends_with(&format!("{:08x}", std::process::id())));
+    }
+}

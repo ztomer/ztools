@@ -199,4 +199,16 @@ mod tests {
         assert!(text.contains(".cache/camoufox/camoufox"), "{text}");
         assert!(text.contains("camoufox fetch"), "{text}");
     }
+
+    #[test]
+    fn resolve_reads_the_home_and_a_named_binary_that_is_missing_is_refused() {
+        let env = crate::test_env::TestEnv::new();
+        let home = dirs::home_dir().unwrap();
+        assert_eq!(resolve().ok(), resolve_with(&home, None).ok());
+        let missing = env.root().join("no-camoufox");
+        env.set_managed("CAMOUFOX_BIN", missing.as_os_str());
+        let err = format!("{:#}", resolve_or_install().unwrap_err());
+        assert!(err.contains("CAMOUFOX_BIN"), "{err}");
+        drop(env);
+    }
 }

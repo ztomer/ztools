@@ -135,6 +135,33 @@ mod tests {
     use std::rc::Rc;
 
     #[test]
+    fn the_profile_dir_is_the_override_else_under_home() {
+        let env = crate::test_env::TestEnv::new();
+        assert_eq!(profile_dir(), env.path("TWITTER_PROFILE_DIR"));
+        env.unset("TWITTER_PROFILE_DIR");
+        assert_eq!(
+            profile_dir(),
+            dirs::home_dir().unwrap().join(".twitter-camoufox-profile")
+        );
+        drop(env);
+    }
+
+    #[test]
+    fn every_session_error_says_what_to_do() {
+        assert!(
+            SavedSessionError::NoProfile
+                .to_string()
+                .contains("twitter --login")
+        );
+        assert!(
+            WaitError::Aborted
+                .to_string()
+                .contains("closed before sign-in")
+        );
+        assert!(WaitError::TimedOut.to_string().contains("login timeout"));
+    }
+
+    #[test]
     fn empty_dir_is_no_profile() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!profile_exists(dir.path()));

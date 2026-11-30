@@ -232,4 +232,37 @@ mod tests {
         );
         assert!(SystemHost.install(&[]).is_err());
     }
+
+    #[test]
+    fn the_installer_relays_every_nonblank_output_line_and_heeds_the_switch() {
+        let env = crate::test_env::TestEnv::new();
+        assert!(
+            SystemHost
+                .install(&["/bin/sh", "-c", "echo fetching; echo; echo done"])
+                .is_ok()
+        );
+        env.set(SWITCH, "off");
+        let err = SystemHost
+            .install(&["/bin/sh", "-c", "exit 0"])
+            .unwrap_err();
+        assert!(err.contains("self-heal is off"), "{err}");
+        drop(env);
+    }
+
+    #[test]
+    fn a_located_row_is_probed_by_its_resolver_and_a_manual_row_never_installs() {
+        // The sandbox unsets CAMOUFOX_BIN and empties HOME: no browser to find.
+        let _env = crate::test_env::TestEnv::new();
+        let browser = lookup(TABLE, "camoufox-browser").unwrap();
+        assert_eq!(
+            SystemHost.probe(browser).is_some(),
+            crate::ztools::twitter::browser_bin::resolve().is_ok()
+        );
+        // `fm` has no install command, so ensuring it only probes.
+        let fm = ensure_system("fm");
+        assert_eq!(
+            fm.location().is_some(),
+            std::path::Path::new("/usr/bin/fm").exists()
+        );
+    }
 }

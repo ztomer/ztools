@@ -102,3 +102,31 @@ fn a_dry_run_plans_but_never_applies() {
     assert_eq!(r.exit_code(), 0, "{}", r.lines.join("\n"));
     assert_empty!(env.applies.borrow());
 }
+
+#[test]
+fn an_unset_key_refuses_because_nothing_could_roll_it_back() {
+    let env = on_gemma();
+    env.export.borrow_mut()["model_defaults"]["core_model"] = serde_json::Value::Null;
+    let r = follow_think(&env, true).unwrap();
+    assert_eq!(r.exit_code(), 1);
+    assert!(
+        r.lines
+            .join("\n")
+            .contains("is unset, so no rollback document"),
+        "{}",
+        r.lines.join("\n")
+    );
+    assert_empty!(env.applies.borrow());
+}
+
+#[test]
+fn a_think_model_installed_under_two_ids_refuses_naming_both() {
+    let mut env = on_gemma();
+    env.disk.push("mirror/gemma-4-12B-it-MXFP8".into());
+    let r = follow_think(&env, true).unwrap();
+    assert_eq!(r.exit_code(), 1);
+    let text = r.lines.join("\n");
+    assert!(text.contains("names 2 installed ids"), "{text}");
+    assert!(text.contains("mirror/gemma-4-12B-it-MXFP8"), "{text}");
+    assert_empty!(env.plans.borrow());
+}

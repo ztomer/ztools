@@ -443,3 +443,24 @@ fn run_check_taxes_rubric_rejects_unknown_names_and_hollow_output() {
         None
     ));
 }
+
+#[test]
+fn a_multipart_message_reads_back_as_its_text_and_images() {
+    let msg = ChatMessage {
+        role: "user".into(),
+        content: "describe".into(),
+        images: vec!["data:image/png;base64,AA".into()],
+    };
+    let wire = serde_json::to_value(&msg).unwrap();
+    let mut parts = wire["content"].as_array().unwrap().clone();
+    parts.push(serde_json::json!({"type": "image_url", "image_url": {}}));
+    parts.push(serde_json::json!({"type": "audio"}));
+    let back: ChatMessage =
+        serde_json::from_value(serde_json::json!({"role": "user", "content": parts})).unwrap();
+    assert_eq!(back.content, "describe");
+    assert_eq!(back.images, msg.images);
+    let odd: ChatMessage =
+        serde_json::from_value(serde_json::json!({"role": "user", "content": 7})).unwrap();
+    assert_eq!(odd.content, "7");
+    assert_empty!(odd.images);
+}

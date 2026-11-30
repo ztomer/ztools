@@ -193,6 +193,52 @@ fn an_embedding_count_mismatch_falls_back_to_singletons() {
     drop(env);
 }
 
+fn off_reason(c: &Clustering) -> &str {
+    let Outcome::Off { reason } = &c.outcome else {
+        panic!("expected clustering to be off");
+    };
+    reason
+}
+
+#[test]
+fn a_server_that_refuses_even_the_model_it_named_falls_back_to_singletons() {
+    // The refusal names a calibrated model; asking for it is refused again.
+    let body = r#"{"error":{"code":"unsupported_embedding_model","message":"no such model. Use 'potion-base-4M'"}}"#;
+    let url = serve("HTTP/1.1 400 Bad Request", body);
+    let tweets = vec![mock_tweet("u1"), mock_tweet("u2")];
+    let (env, mut config) = sandboxed_config();
+    config.twitter_embedding_model = Some("not-served".into());
+
+    let result = cluster_tweets(&tweets, &url, &config);
+
+    assert_eq!(result.clusters.len(), 2);
+    assert!(
+        off_reason(&result).contains("refuses 'potion-base-4M', the model it named"),
+        "{}",
+        off_reason(&result)
+    );
+    drop(env);
+}
+
+#[test]
+fn an_answer_that_names_no_model_falls_back_to_singletons() {
+    let body = r#"{"data":[{"embedding":[1.0,0.0]},{"embedding":[1.0,0.0]}]}"#;
+    let url = serve("HTTP/1.1 200 OK", body);
+    let tweets = vec![mock_tweet("u1"), mock_tweet("u2")];
+    let (env, mut config) = sandboxed_config();
+    config.twitter_embedding_model = None;
+
+    let result = cluster_tweets(&tweets, &url, &config);
+
+    assert_eq!(result.clusters.len(), 2);
+    assert!(
+        off_reason(&result).contains("did not say which embedding model"),
+        "{}",
+        off_reason(&result)
+    );
+    drop(env);
+}
+
 #[path = "embeddings_model_tests.rs"]
 mod model_choice;
 

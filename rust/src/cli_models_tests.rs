@@ -45,3 +45,98 @@ fn the_scout_reads_a_recorded_directory_and_exits_3_when_a_feed_refused() {
     let err = scout(&config, None, Some(dir.path())).unwrap_err();
     assert_eq!(err.downcast_ref::<Exit>().map(|e| e.code), Some(3));
 }
+
+fn exit_code(r: Result<()>) -> Option<u8> {
+    r.unwrap_err().downcast_ref::<Exit>().map(|e| e.code)
+}
+
+#[test]
+fn a_follow_report_saves_each_rollback_document_and_exits_by_its_status() {
+    let _env = crate::test_env::TestEnv::new();
+    let mut report = refcheck::FollowReport {
+        lines: vec!["  → model_defaults.core_model: a -> b (planned)".into()],
+        rollback: vec![serde_json::json!({"k": 0}), serde_json::json!({"k": 1})],
+        failed: false,
+    };
+    assert!(follow_finish(&report).is_ok());
+    let dir = dirs::home_dir()
+        .expect("the sandbox home")
+        .join(".local/state/ztools/models");
+    for i in 0..2 {
+        let doc: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join(format!("osaurus_rollback_{i}.json")))
+                .expect("each rollback document is saved"),
+        )
+        .expect("JSON");
+        assert_eq!(doc["k"], i);
+    }
+    report.rollback.clear();
+    report.failed = true;
+    assert_eq!(exit_code(follow_finish(&report)), Some(1));
+}
+
+#[test]
+fn bar_records_the_repo_under_the_sandbox_home_and_says_so() {
+    let _env = crate::test_env::TestEnv::new();
+    let cmd = ModelsCmd::Bar {
+        repo: "OsaurusAI/Never-Loaded-4bit".into(),
+        why: "hangs on load".into(),
+    };
+    run(&ZtoolsConfig::default(), &cmd).expect("a bar is recorded");
+    let findings = dirs::home_dir()
+        .expect("the sandbox home")
+        .join(".local/state/ztools/models");
+    let text: String = std::fs::read_dir(&findings)
+        .expect("the state dir is written")
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect();
+    assert!(
+        text.contains("Never-Loaded-4bit barred by hand (hangs on load)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn nightly_replay_dispatches_to_the_recorded_fixture() {
+    let _env = crate::test_env::TestEnv::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tests/fixtures/select/replay.json");
+    let cmd = ModelsCmd::Nightly {
+        replay: true,
+        record: None,
+        fixture: Some(fixture),
+    };
+    assert!(run(&ZtoolsConfig::default(), &cmd).is_ok());
+}
+
+#[test]
+fn nightly_replay_over_an_empty_home_does_not_reproduce() {
+    // No history and no installed model: the rule cannot reach the table.
+    let _env = crate::test_env::TestEnv::new();
+    let cmd = ModelsCmd::Nightly {
+        replay: true,
+        record: None,
+        fixture: None,
+    };
+    assert_eq!(exit_code(run(&ZtoolsConfig::default(), &cmd)), Some(1));
+}
+
+#[test]
+fn rollback_with_no_switch_on_record_is_refused() {
+    let _env = crate::test_env::TestEnv::new();
+    assert!(run(&ZtoolsConfig::default(), &ModelsCmd::Rollback).is_err());
+}
+
+#[test]
+fn follow_think_against_a_dead_server_is_an_error_not_a_plan() {
+    let _env = crate::test_env::TestEnv::new();
+    let dead = crate::dead_endpoint::DeadEndpoint::hold();
+    let config = ZtoolsConfig {
+        osaurus_url: dead.url().to_string(),
+        ..ZtoolsConfig::default()
+    };
+    let err = run(&config, &ModelsCmd::FollowThink { dry_run: true }).unwrap_err();
+    assert!(format!("{err:#}").contains("export"), "{err:#}");
+}

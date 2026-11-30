@@ -121,18 +121,6 @@ pub fn parse_window_from_filename(name: &str) -> Option<(Date, Date)> {
     Some((parse(m1, d1, year)?, parse(m2, d2, year)?))
 }
 
-/// Parse an ISO-8601 `2026-09-13` into a date.
-#[must_use]
-pub fn parse_iso_date(value: &str) -> Option<Date> {
-    Date::strptime("%Y-%m-%d", value).ok()
-}
-
-/// Format a date as ISO-8601 `2026-09-13`.
-#[must_use]
-pub fn iso_date(date: Date) -> String {
-    date.strftime("%Y-%m-%d").to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -330,3 +330,32 @@ fn a_newer_corpus_record_is_never_read_as_the_plan() {
         Some(plan)
     );
 }
+
+#[test]
+fn a_status_without_a_province_is_printed_as_unknown_and_succeeds() {
+    let env = TestEnv::new();
+    let config = crate::config::ZtoolsConfig {
+        weekend_region_paths: vec![env.root().join("no-such.toml").display().to_string()],
+        ..crate::config::ZtoolsConfig::default()
+    };
+    assert!(run(&config).is_ok());
+    drop(env);
+}
+
+#[test]
+fn a_store_that_is_missing_or_empty_is_unknown_and_says_where() {
+    let env = TestEnv::new();
+    let dir = env.path("WEEKEND_OUTPUT_DIR");
+    let _ = std::fs::remove_dir_all(&dir);
+    let gone = build_status(d(2026, 11, 30), ON);
+    assert!(gone.to_string().contains("no plan directory"), "{gone}");
+    std::fs::create_dir_all(&dir).unwrap();
+    let empty = build_status(d(2026, 11, 30), ON);
+    assert!(
+        empty
+            .to_string()
+            .contains("no weekend plan has ever been written"),
+        "{empty}"
+    );
+    drop(env);
+}

@@ -184,3 +184,31 @@ fn the_destinations_resolve_to_the_store_and_to_somewhere_else() {
     std::fs::remove_dir_all(&second).unwrap();
     drop(env);
 }
+
+#[test]
+fn clean_empties_the_store_of_summaries_and_succeeds() {
+    let env = crate::test_env::TestEnv::new();
+    let store = env.path("TWITTER_OUTPUT_DIR");
+    std::fs::create_dir_all(&store).unwrap();
+    write(&store, "old.md", "# old");
+    write(&store, "keep.txt", "not a summary");
+    twitter_summarize(&ZtoolsConfig::default(), TwitterCommand::Clean).unwrap();
+    assert!(!store.join("old.md").exists());
+    assert!(store.join("keep.txt").exists());
+    // A store that is not there is reported, and the clean still succeeds.
+    std::fs::remove_dir_all(&store).unwrap();
+    twitter_summarize(&ZtoolsConfig::default(), TwitterCommand::Clean).unwrap();
+    drop(env);
+}
+
+#[test]
+fn use_cache_with_no_cached_tweets_refuses_and_names_the_way_out() {
+    let _env = crate::test_env::TestEnv::new();
+    let cmd = TwitterCommand::Summarize(TwitterSummarizeOpts {
+        source: TweetSource::Cache,
+        model: None,
+        md_out: None,
+    });
+    let err = twitter_summarize(&ZtoolsConfig::default(), cmd).unwrap_err();
+    assert!(err.to_string().contains("No cached tweets found"), "{err}");
+}

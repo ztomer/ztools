@@ -202,3 +202,11 @@ fn no_production_caller_takes_the_default_timings() {
     );
     assert_eq!(found, Vec::<String>::new(), "use Timing::from_env()");
 }
+
+#[test]
+fn a_malformed_grace_in_the_environment_keeps_the_default() {
+    let env = crate::test_env::TestEnv::new();
+    env.set(RELEASE_GRACE_ENV, "soon");
+    assert_eq!(Timing::from_env(), Timing::default());
+    drop(env);
+}

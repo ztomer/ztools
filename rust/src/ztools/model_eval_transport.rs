@@ -91,3 +91,9 @@ pub(super) fn ask(client: &Client, url: &str, payload: &serde_json::Value) -> An
         }
     }
 }
+
+// The socket half of the classification: a served status and a dead port, each
+// a refusal with its reason (the pure half is in `model_eval_tests.rs`).
+#[cfg(test)]
+#[path = "model_eval_transport_tests.rs"]
+mod tests;

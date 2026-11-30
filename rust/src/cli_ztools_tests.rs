@@ -56,3 +56,26 @@ fn a_leading_fragment_does_not_match() {
     assert!(!task_matches_filter("weekend.taxes", "week"));
     assert!(!task_matches_filter("weekend.taxes", "weekend"));
 }
+
+#[test]
+fn weekend_fetch_latest_reads_the_store_and_runs_nothing() {
+    let env = crate::test_env::TestEnv::new();
+    let config = ZtoolsConfig::default();
+    let store = env.path("WEEKEND_OUTPUT_DIR");
+    std::fs::create_dir_all(&store).unwrap();
+    assert!(weekend_plan(&config, "Toronto", None, true, false).is_err());
+    std::fs::write(store.join("plan.md"), "# plan\n").unwrap();
+    assert!(weekend_plan(&config, "Toronto", None, false, true).is_ok());
+    drop(env);
+}
+
+#[test]
+fn status_prints_without_running_anything() {
+    let env = crate::test_env::TestEnv::new();
+    let config = ZtoolsConfig {
+        weekend_region_paths: vec![env.root().join("absent.toml").display().to_string()],
+        ..ZtoolsConfig::default()
+    };
+    assert!(status(&config).is_ok());
+    drop(env);
+}

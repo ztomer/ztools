@@ -414,4 +414,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# plan\n");
         assert_eq!(newest_md(&store).unwrap(), path);
     }
+
+    #[test]
+    fn the_latest_readers_print_the_newest_summary_of_their_own_store() {
+        let env = crate::test_env::TestEnv::new();
+        let twitter = env.path("TWITTER_OUTPUT_DIR");
+        std::fs::create_dir_all(&twitter).unwrap();
+        std::fs::write(twitter.join("2026-11-30.md"), "# summary\n").unwrap();
+        assert!(twitter_latest(false).is_ok());
+        assert!(twitter_latest(true).is_ok());
+        let weekend = env.path("WEEKEND_OUTPUT_DIR");
+        std::fs::create_dir_all(&weekend).unwrap();
+        let err = weekend_latest(false).unwrap_err();
+        assert!(err.to_string().contains("no"), "{err}");
+        drop(env);
+    }
 }

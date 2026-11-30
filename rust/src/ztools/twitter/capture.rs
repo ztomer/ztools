@@ -287,6 +287,41 @@ mod tests {
     }
 
     #[test]
+    fn a_header_is_found_by_name_in_any_case_and_its_encoding_is_queued() {
+        let state = test_state();
+        let url = "https://x.com/api/graphql/HomeLatestTimeline?a=1";
+        record_request(&state, "r1", url);
+        let p = serde_json::json!({
+            "requestId": "r1",
+            "headers": [
+                {"name": "Content-Type", "value": "application/json"},
+                {"name": "Content-Encoding", "value": "br"},
+            ],
+        });
+        assert_eq!(header(&p, "content-encoding"), Some("br"));
+        assert_eq!(header(&p, "x-missing"), None);
+        assert_eq!(header(&params("r1"), "content-encoding"), None);
+        record_response(&state, &p);
+        let st = state.lock().unwrap();
+        assert_eq!(st.pending.len(), 1);
+        assert_eq!(st.pending[0].encoding.as_deref(), Some("br"));
+    }
+
+    #[test]
+    fn an_event_without_an_id_or_url_records_nothing() {
+        let state = test_state();
+        let url = "https://x.com/api/graphql/HomeLatestTimeline?a=1";
+        record_request(&state, "", url);
+        record_request(&state, "r1", "");
+        assert_empty!(&state.lock().unwrap().urls);
+        record_request(&state, "r1", url);
+        record_response(&state, &serde_json::json!({"headers": []}));
+        record_response(&state, &params(""));
+        assert_empty!(&state.lock().unwrap().pending);
+        assert!(!collected_wrong_feed(&state));
+    }
+
+    #[test]
     fn no_timeline_traffic_is_empty_not_wrong_feed() {
         // Zero traffic must not be blamed on the feed: the driver reports it
         // as "no tweets collected", which is a different failure.

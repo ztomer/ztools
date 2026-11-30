@@ -226,3 +226,11 @@ fn a_stream_that_ends_without_done_or_a_finish_reason_is_an_error() {
     let err = chat(&request(&url), &budget()).unwrap_err().to_string();
     assert!(err.contains("ended mid-answer"), "{err}");
 }
+
+#[test]
+fn a_completion_that_is_not_an_answer_is_an_error_naming_why() {
+    let err = |raw: &str| format!("{:#}", parse_completion(raw).unwrap_err());
+    assert!(err("not json").contains("response JSON"));
+    assert!(err(r#"{"error":{"message":"model not loaded"}}"#).contains("model not loaded"));
+    assert!(err(r#"{"choices":[]}"#).contains("no choices[0].message.content"));
+}
