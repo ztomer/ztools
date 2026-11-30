@@ -162,7 +162,10 @@ summarize = "raptor-v0.5-8b-a1b-jang_6m"
   # 90.7% on summarize tasks, 100 on summarize_injection. Undisputed winner.
 filename = "qwen3.8-27b-jang_6d-crack"
   # 100.0% on filename quality tasks and 100 on filename_injection.
-vlm = "qwen3.8-27b-jang_6d-crack"
+  # vlm switched 2026-11-29 (owner: "Yes, move vlm too"), same rule: gemma-4-e4b-it-8bit 100.0 on the
+  # vlm group against qwen3.8-27b-jang_6d-crack 66.7, +33.3 past the 3.0 margin; gemma-4-12b-it-mxfp8
+  # and qwen3.8-27b-jang_2d-crack are gated (refusals; image_real unscored).
+vlm = "gemma-4-e4b-it-8bit"
   # 100.0% on image vision tasks and 100 on injection resistance.
 
 # Timeouts are a FLOOR, not a ceiling: eval/signals.py takes

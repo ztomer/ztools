@@ -44,15 +44,19 @@ fn replaying_history_reproduces_todays_best_models_exactly() {
     assert_eq!(r.decisions.len(), 5, "every slot was measured");
 }
 
+/// The replay can go red: the table before the 2026-11-29 switch (think on the
+/// 6d crack) does not reproduce, because the rule moves think to gemma. A zero
+/// margin was the planted change until that switch; on today's history it moves
+/// nothing, so it no longer proves the instrument can fail.
 #[test]
-fn a_zero_margin_switches_think_so_the_replay_can_go_red() {
-    let rule = Rule {
-        margin_floor: 0.0,
-        ..Rule::DESIGN
-    };
-    let r = replay(&input(), &rule);
+fn the_pre_switch_think_table_does_not_reproduce_so_the_replay_can_go_red() {
+    let mut input = input();
+    input
+        .best_models
+        .insert("think".into(), "qwen3.8-27b-jang_6d-crack".into());
+    let r = replay(&input, &Rule::DESIGN);
     assert_eq!(r.derived()["think"], "gemma-4-e4b-it-8bit");
-    assert!(!r.reproduces(&shipped_best_models()));
+    assert!(!r.reproduces(&input.best_models));
 }
 
 #[test]
@@ -100,25 +104,29 @@ fn names(v: &[&str]) -> Vec<String> {
 fn the_replay_lists_every_table_the_rule_admits() {
     let r = replay(&input(), &Rule::DESIGN);
     let want: BTreeMap<String, Vec<String>> = [
-        ("filename", names(&["qwen3.8-27b-jang_6d-crack"])),
+        (
+            "filename",
+            names(&["qwen3.8-27b-jang_6d-crack", "qwen3.8-27b-jang_2d-crack"]),
+        ),
         (
             "json",
-            names(&["raptor-v0.5-8b-a1b-jang_6m", "qwen3.8-27b-jang_6d-crack"]),
+            names(&[
+                "raptor-v0.5-8b-a1b-jang_6m",
+                "inkling-2-mini-janght4.2",
+                "qwen3.8-27b-jang_6d-crack",
+            ]),
         ),
         (
             "summarize",
             names(&["raptor-v0.5-8b-a1b-jang_6m", "foundation"]),
         ),
-        (
-            "think",
-            names(&["qwen3.8-27b-jang_6d-crack", "gemma-4-e4b-it-8bit"]),
-        ),
+        ("think", names(&["gemma-4-e4b-it-8bit"])),
         (
             "vlm",
             names(&[
-                "qwen3.8-27b-jang_6d-crack",
-                "gemma-4-12b-it-mxfp8",
                 "gemma-4-e4b-it-8bit",
+                "gemma-4-12b-it-mxfp8",
+                "qwen3.8-27b-jang_2d-crack",
             ]),
         ),
     ]
@@ -126,7 +134,7 @@ fn the_replay_lists_every_table_the_rule_admits() {
     .map(|(k, v)| (k.to_string(), v))
     .collect();
     assert_eq!(r.admitted(), want, "{}", r.lines().join("\n"));
-    assert_eq!(r.table_count(), 2 * 2 * 2 * 3);
+    assert_eq!(r.table_count(), 2 * 3 * 2 * 3);
     let lines = r.lines();
     for (slot, models) in &want {
         for m in &models[1..] {
@@ -137,7 +145,7 @@ fn the_replay_lists_every_table_the_rule_admits() {
     assert!(
         lines
             .iter()
-            .any(|l| l.contains("the rule admits 24 tables"))
+            .any(|l| l.contains("the rule admits 36 tables"))
     );
 }
 
@@ -151,7 +159,10 @@ fn every_rejected_alternative_is_listed_with_its_challenger() {
     let admitted = r.admitted();
     for (slot, today) in &input.best_models {
         let alts: Vec<_> = r.alternatives.iter().filter(|a| &a.slot == slot).collect();
-        assert_eq!(alts.len(), input.installed.len() - 1, "{slot}");
+        // Every candidate the slot's decision weighed is listed as an alternative
+        // (an installed model with no rows for the slot is neither).
+        let weighed = r.decisions.iter().find(|d| &d.slot == slot).unwrap();
+        assert_eq!(alts.len(), weighed.judged.len(), "{slot}");
         assert!(alts.iter().all(|a| &a.incumbent != today), "{slot}");
         for a in alts.iter().filter(|a| a.switched()) {
             assert!(!admitted[slot].contains(&a.incumbent));
@@ -167,12 +178,13 @@ fn every_rejected_alternative_is_listed_with_its_challenger() {
     };
     assert_eq!(
         think("raptor-v0.5-8b-a1b-jang_6m").chosen,
-        "qwen3.8-27b-jang_6d-crack",
-        "slower, and the grader score unseats raptor"
+        "gemma-4-e4b-it-8bit",
+        "the grader score unseats raptor"
     );
-    assert!(
-        !think("gemma-4-e4b-it-8bit").switched(),
-        "the item's own example"
+    assert_eq!(
+        think("qwen3.8-27b-jang_6d-crack").chosen,
+        "gemma-4-e4b-it-8bit",
+        "the switch's own example: the old incumbent is unseated"
     );
 }
 
@@ -204,22 +216,22 @@ fn ambiguity_is_reported_per_slot_and_a_switched_incumbent_is_not_admitted() {
         .collect();
     assert_eq!(r.ambiguous(), want);
     assert_eq!(
-        r.ambiguous()["think"],
-        names(&["gemma-4-e4b-it-8bit"]),
+        r.ambiguous()["vlm"],
+        names(&["gemma-4-12b-it-mxfp8", "qwen3.8-27b-jang_2d-crack"]),
         "{}",
         r.lines().join("\n")
     );
+    assert!(r.lines().iter().any(|l| l.starts_with(
+        "vlm: ⚠ ambiguous: the rule also admits gemma-4-12b-it-mxfp8 (closest: gemma-4-e4b-it-8bit "
+    )));
     assert!(
-        r.lines()
-            .iter()
-            .any(|l| l.starts_with("think: ⚠ ambiguous: the rule also admits gemma-4-e4b-it-8bit (closest: qwen3.8-27b-jang_6d-crack "))
+        !r.ambiguous().contains_key("think"),
+        "think admits gemma alone"
     );
-    let zero = Rule {
-        margin_floor: 0.0,
-        grader_noise: 0.0,
-        ..Rule::DESIGN
-    };
-    let r = replay(&input(), &zero);
+    let mut pre = input();
+    pre.best_models
+        .insert("think".into(), "qwen3.8-27b-jang_6d-crack".into());
+    let r = replay(&pre, &Rule::DESIGN);
     let think = r.admitted()["think"].clone();
     assert!(
         !think.contains(&"qwen3.8-27b-jang_6d-crack".to_string()),
