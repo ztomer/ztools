@@ -11,6 +11,12 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+### Changed
+- **The think slot moves to gemma-4-e4b-it-8bit** (owner 2026-11-29, LM.RULEGAPS). Under the selection rule
+  3.32.0 shipped (the grader score with a stated noise margin counts as the second measure, owner ruling
+  2026-11-17), gemma-4-e4b-it-8bit leads qwen3.8-27b-jang_6d-crack by 7.1 on the think group, past the 3.0
+  margin and the 2.0 cracked band. `conf/config.toml [best_models]` and the built-in default move together.
+
 ## v3.32.0 — fix(deps) _(2026-11-29)_
 
 ### Fixed
