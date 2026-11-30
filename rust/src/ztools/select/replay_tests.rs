@@ -190,3 +190,44 @@ fn one_admitted_table_reads_as_the_only_one() {
             .contains(&"✓ today's table is the only one the rule admits".to_string())
     );
 }
+
+/// The ambiguous slots are the admitted sets less today's incumbent, and a
+/// slot whose incumbent the rule switches admits only the alternatives it keeps.
+#[test]
+fn ambiguity_is_reported_per_slot_and_a_switched_incumbent_is_not_admitted() {
+    let r = replay(&input(), &Rule::DESIGN);
+    let want: BTreeMap<String, Vec<String>> = r
+        .admitted()
+        .into_iter()
+        .filter(|(_, v)| v.len() > 1)
+        .map(|(k, v)| (k, v[1..].to_vec()))
+        .collect();
+    assert_eq!(r.ambiguous(), want);
+    assert_eq!(
+        r.ambiguous()["think"],
+        names(&["gemma-4-e4b-it-8bit"]),
+        "{}",
+        r.lines().join("\n")
+    );
+    assert!(
+        r.lines()
+            .iter()
+            .any(|l| l.starts_with("think: ⚠ ambiguous: the rule also admits gemma-4-e4b-it-8bit (closest: qwen3.8-27b-jang_6d-crack "))
+    );
+    let zero = Rule {
+        margin_floor: 0.0,
+        grader_noise: 0.0,
+        ..Rule::DESIGN
+    };
+    let r = replay(&input(), &zero);
+    let think = r.admitted()["think"].clone();
+    assert!(
+        !think.contains(&"qwen3.8-27b-jang_6d-crack".to_string()),
+        "{think:?}"
+    );
+    assert_eq!(think, names(&["gemma-4-e4b-it-8bit"]));
+    assert!(
+        r.lines()
+            .contains(&"think: qwen3.8-27b-jang_6d-crack -> gemma-4-e4b-it-8bit".to_string())
+    );
+}

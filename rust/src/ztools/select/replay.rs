@@ -128,14 +128,14 @@ impl Replay {
                     a.slot, a.incumbent, a.chosen
                 ));
             } else {
-                let closest = a.judged.first().map_or_else(
-                    || "no rival".to_string(),
-                    |j| format!("{} {}", j.model, j.why),
-                );
-                out.push(format!(
-                    "{}: ⚠ ambiguous: the rule also admits {} (closest: {closest})",
-                    a.slot, a.incumbent
-                ));
+                // One line: today's incumbent is every alternative's rival,
+                // so `judged` is never empty.
+                for j in a.judged.iter().take(1) {
+                    out.push(format!(
+                        "{}: ⚠ ambiguous: the rule also admits {} (closest: {} {})",
+                        a.slot, a.incumbent, j.model, j.why
+                    ));
+                }
             }
         }
         for (slot, models) in self.admitted() {
