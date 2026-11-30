@@ -20,6 +20,9 @@ use std::path::Path;
 const BROKEN: &str = "mlx-community/Qwen3.8-27B-8bit";
 const CRACK: &str = "dealignai/Qwen3.8-27B-JANG_6D-CRACK";
 const RAPTOR: &str = "OsaurusAI/Raptor-v0.5-8B-A1B-JANG_6M";
+/// The served ids the fake server lists (`/v1/models`), which `[best_models]` names.
+const RAPTOR_ID: &str = "raptor-v0.5-8b-a1b-jang_6m";
+const CRACK_ID: &str = "qwen3.8-27b-jang_6d-crack";
 
 fn export(disk_audit: &str) -> String {
     serde_json::json!({
@@ -104,7 +107,15 @@ esac
     let port = serve_osaurus(&home);
     write_config(
         &home,
-        &format!("osaurus_url = \"http://127.0.0.1:{port}\"\n"),
+        // Every slot named here: `--config` skips the [best_models] overlay, so an
+        // unnamed slot takes the built-in default, and moving a live slot (think,
+        // 2026-11-29) broke three tests that are about none of it.
+        &format!(
+            "osaurus_url = \"http://127.0.0.1:{port}\"\n\
+             twitter_model = \"{RAPTOR_ID}\"\nweekend_model = \"{RAPTOR_ID}\"\n\
+             image_renamer_model = \"{CRACK_ID}\"\nimage_renamer_vlm_model = \"{CRACK_ID}\"\n\
+             think_model = \"{CRACK_ID}\"\n"
+        ),
     );
     home
 }
@@ -132,8 +143,9 @@ fn a_clean_config_passes_with_exit_zero_and_changes_nothing() {
     assert_eq!(
         exit_code(&out),
         0,
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+        "{}\n--- stdout ---\n{}",
+        String::from_utf8_lossy(&out.stderr),
+        String::from_utf8_lossy(&out.stdout)
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("✓ refcheck"));
     // The CLI opens a second Osaurus app when the server is busy (ZT-4): a run that
