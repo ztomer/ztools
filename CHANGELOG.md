@@ -11,6 +11,8 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+## v3.32.0 — fix(deps) _(2026-11-29)_
+
 ### Fixed
 - fix(deps): dates move from chrono to jiff 1.0 (`civil::Date` for the weekend planner, `Timestamp` for the twitter collector, `ZonedDateTime` for local stamps), and chrono is banned outright in `rust/deny.toml` `[bans]`, so RUSTSEC-2026-0543 (chrono unmaintained, no patch) leaves the graph and a new direct use is red (EST.CHRONODIRECT).
 
