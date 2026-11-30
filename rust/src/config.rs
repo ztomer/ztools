@@ -224,7 +224,7 @@ fn default_image_renamer_vlm_model() -> String {
     "qwen3.8-27b-jang_6d-crack".to_string()
 }
 fn default_think_model() -> String {
-    "qwen3.8-27b-jang_6d-crack".to_string()
+    "gemma-4-e4b-it-8bit".to_string()
 }
 const fn default_llm_timeout_secs() -> u64 {
     120

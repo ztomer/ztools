@@ -145,8 +145,11 @@
 # THREE OF THE FIVE SLOTS HAD NAMED MODELS THAT WERE NOT INSTALLED (ornith-1.0-35b,
 # gemma-4-e2b, qwen3.8-27b-8bit) since at least 2026-08-15. Installed models only now.
 [best_models]
-think = "qwen3.8-27b-jang_6d-crack"
-  # 82.5 on think group, 88.2% overall mean, 100 on injection resistance.
+think = "gemma-4-e4b-it-8bit"
+  # Switched 2026-11-29 (owner: "Yes, switch it"), under the LM.RULEGAPS rule (fc54191, owner ruling
+  # 2026-11-17 "2. c"): 83.5 on the think group against qwen3.8-27b-jang_6d-crack at 76.4, a +7.1 lead
+  # past the 3.0 noise margin and the 2.0 cracked band; `ztools models nightly --replay` decides it.
+  # Was: qwen3.8-27b-jang_6d-crack, 82.5 on the think group, 88.2% overall mean, 100 on injection.
 json = "raptor-v0.5-8b-a1b-jang_6m"
   # Sweep 2026-10-10 over the current json-slot rows (weekend_transient{,_mixed,
   # _schema}, weekend_fabrication, weekend_injection, json), every installed model:
