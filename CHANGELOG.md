@@ -11,6 +11,8 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+## v3.32.1 — the think slot moves to gemma-4-e4b-it-8bit _(2026-11-29)_
+
 ### Changed
 - **The think slot moves to gemma-4-e4b-it-8bit** (owner 2026-11-29, LM.RULEGAPS). Under the selection rule
   3.32.0 shipped (the grader score with a stated noise margin counts as the second measure, owner ruling
