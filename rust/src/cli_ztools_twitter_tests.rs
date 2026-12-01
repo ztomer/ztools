@@ -212,3 +212,28 @@ fn use_cache_with_no_cached_tweets_refuses_and_names_the_way_out() {
     let err = twitter_summarize(&ZtoolsConfig::default(), cmd).unwrap_err();
     assert!(err.to_string().contains("No cached tweets found"), "{err}");
 }
+
+#[test]
+fn the_cache_candidates_are_the_written_file_then_the_configured_one() {
+    // HS.ZTOOLS: `--use-cache` read two hard-coded home paths while the config
+    // named its own, and `run_summary` read the configured one behind the
+    // caller's back. One list, from the one writer's path and the config.
+    let env = crate::test_env::TestEnv::new();
+    let config = ZtoolsConfig {
+        twitter_cache_path: env
+            .root()
+            .join("elsewhere/tweets.json")
+            .display()
+            .to_string(),
+        ..ZtoolsConfig::default()
+    };
+    let got = cache_candidates(&config);
+    assert_eq!(
+        got,
+        vec![
+            debug_cache_path().unwrap(),
+            env.root().join("elsewhere/tweets.json")
+        ]
+    );
+    drop(env);
+}

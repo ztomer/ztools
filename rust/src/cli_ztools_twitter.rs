@@ -136,6 +136,15 @@ fn save_tweets_json(
 /// The candidate list is a parameter rather than being built from `$HOME`
 /// inside, so every branch here is provable without writing into the
 /// developer's own home directory.
+/// Where `--use-cache` looks, in order: the file `--fetch-only` writes, then
+/// the configured `twitter_cache_path`. The one list of the cache's places.
+fn cache_candidates(config: &ZtoolsConfig) -> Vec<PathBuf> {
+    debug_cache_path()
+        .into_iter()
+        .chain([crate::manifest::expand_tilde(&config.twitter_cache_path)])
+        .collect()
+}
+
 fn tweets_from_cache(
     candidates: &[PathBuf],
 ) -> Option<(PathBuf, Vec<crate::ztools::twitter::Tweet>)> {
@@ -237,13 +246,7 @@ pub(crate) fn twitter_summarize(config: &ZtoolsConfig, command: TwitterCommand) 
         // a different set of tweets than was asked for.
         TweetSource::Json(path_or_dash) => tweets_from_named_source(&path_or_dash)?,
         TweetSource::Cache => {
-            let candidates: Vec<PathBuf> = [
-                dirs::home_dir().map(|h| h.join(".twitter_summary_debug_cache.json")),
-                dirs::home_dir().map(|h| h.join(".cache/twitter/debug_tweets.json")),
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
+            let candidates = cache_candidates(config);
             let Some((from, cached)) =
                 tweets_from_cache(&candidates).filter(|(_, t)| !t.is_empty())
             else {

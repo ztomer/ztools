@@ -271,23 +271,15 @@ pub fn run_summary_at(
     let base_url = base_url.unwrap_or(&default_url);
     let model = model.unwrap_or(&default_model);
 
-    let mut tweets_vec = tweets.to_vec();
-    if tweets_vec.is_empty() {
-        let cache_path = crate::manifest::expand_tilde(&config.twitter_cache_path);
-        if cache_path.exists()
-            && let Ok(text) = fs::read_to_string(&cache_path)
-            && let Ok(parsed) = serde_json::from_str::<Vec<Tweet>>(&text)
-        {
-            tweets_vec = parsed;
-        }
-    }
-
+    // The tweets given are the tweets summarised: the cache is the caller's
+    // choice (`--use-cache`, `cli_ztools_twitter::cache_candidates`), never a
+    // silent fallback here (HS.ZTOOLS).
     // Nothing to summarise is a refusal, not a document: five "Please provide
     // the timeline" answers were saved as summaries of 0 tweets in August 2026.
-    if tweets_vec.is_empty() {
+    if tweets.is_empty() {
         anyhow::bail!("no tweets to summarise: nothing was collected, and no summary was written");
     }
-    let deduped = deduplicate_tweets(&tweets_vec);
+    let deduped = deduplicate_tweets(tweets);
     // Clustering off is said, in the run and in the document, never swallowed
     // into singletons (ZT.EMBEDMODEL: it was off on every run for a refused name).
     let clustering = crate::ztools::embeddings::cluster_tweets(&deduped, base_url, config);
@@ -378,7 +370,7 @@ pub fn run_summary_at(
         }
     }
 
-    write_summary(output_dir, tweets_vec.len(), &answer, &provenance, &notes)
+    write_summary(output_dir, tweets.len(), &answer, &provenance, &notes)
 }
 
 /// Write the summary document into `output_dir` and prune the store.

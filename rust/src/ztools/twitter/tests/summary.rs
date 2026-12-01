@@ -78,14 +78,17 @@ fn test_call_osaurus_and_run_summary_success() {
     drop(env);
 }
 
+/// The summarizer summarises the tweets it is given and nothing else
+/// (HS.ZTOOLS): an empty list with a populated cache on disk is a refusal,
+/// never an old timeline replayed under today's date. Choosing the cache is
+/// the caller's (`--use-cache`), and says which file it read.
 #[test]
 #[serial]
-fn test_run_summary_cache_reading() {
+fn run_summary_never_falls_back_to_the_cache() {
     let env = TestEnv::new();
     let base_url = stub_server(
         r###"{"choices": [{"message": {"content": "## Section\n- Cached tweet summary (@cached_user | 10:00)"}}]}"###,
     );
-    // A fixture cache, inside the sandbox, not the operator's.
     let cfg = sandboxed_config(&env.root().join("cfg"));
     let cache_file = PathBuf::from(&cfg.twitter_cache_path);
     std::fs::create_dir_all(cache_file.parent().unwrap()).unwrap();
@@ -96,14 +99,14 @@ fn test_run_summary_cache_reading() {
     .unwrap();
     let output = tempfile::tempdir().unwrap();
 
-    let path = run_summary(&[], output.path(), Some(&base_url), None, &cfg)
-        .expect("the cached timeline is summarised");
-    let doc = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        doc.contains("Cached tweet summary"),
-        "the cached timeline was not summarised: {doc}"
+    let res = run_summary(&[], output.path(), Some(&base_url), None, &cfg);
+    let err = res.expect_err("an empty list is refused, whatever the cache holds");
+    assert!(err.to_string().contains("no tweets to summarise"), "{err}");
+    assert_eq!(
+        std::fs::read_dir(output.path()).unwrap().count(),
+        0,
+        "nothing written"
     );
-    assert!(doc.contains("1 fetched"), "cache was not read: {doc}");
     drop(env);
 }
 
