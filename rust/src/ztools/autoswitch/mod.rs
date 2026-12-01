@@ -27,6 +27,8 @@ mod floors_tests;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
+mod rollback_tests;
+#[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};
@@ -91,12 +93,6 @@ impl Paths {
     #[must_use]
     pub fn ledger(&self) -> PathBuf {
         self.state.join("switch_ledger.json")
-    }
-
-    /// The previous selection file, kept beside the ledger for a human.
-    #[must_use]
-    pub fn previous(&self) -> PathBuf {
-        self.state.join("selection.prev.toml")
     }
 
     #[must_use]
@@ -176,6 +172,23 @@ pub struct Event {
     /// anything has touched it since.
     #[serde(default)]
     pub written: Option<String>,
+    /// On a rollback: the index in `events` of the switch it undid. A
+    /// rollback written before this field (`None`) is matched by its names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoes: Option<usize>,
+}
+
+impl Ledger {
+    /// Whether the switch at `index` has been rolled back.
+    #[must_use]
+    pub fn undone(&self, index: usize) -> bool {
+        let switch = &self.events[index];
+        // A rollback restores the slot from the switch's `to`.
+        let by_names = |r: &Event| (&r.slot, &r.from) == (&switch.slot, &switch.to);
+        self.events[index + 1..].iter().any(|r| {
+            r.kind == Kind::Rollback && r.undoes.map_or_else(|| by_names(r), |u| u == index)
+        })
+    }
 }
 
 /// The open canary: at most one at a time (one staged candidate).

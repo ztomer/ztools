@@ -116,8 +116,6 @@ pub fn promote(
     }
     let previous = selection::read(&paths.selection)?;
     let written = selection::with_slot(previous.as_deref(), base, slot, to)?;
-    std::fs::create_dir_all(&paths.state)?;
-    std::fs::write(paths.previous(), previous.as_deref().unwrap_or(""))?;
     ledger.events.push(Event {
         at: now,
         date: date.to_string(),
@@ -128,6 +126,7 @@ pub fn promote(
         why: String::new(),
         previous,
         written: Some(written.clone()),
+        undoes: None,
     });
     ledger.canary = Some(Canary {
         slot: slot_s.clone(),
@@ -167,18 +166,13 @@ fn restore(paths: &Paths, switch: &Event) -> anyhow::Result<()> {
 pub fn rollback(paths: &Paths, (now, date): (f64, &str), why: &str) -> anyhow::Result<Event> {
     let mut ledger = Ledger::load(paths)?;
     let open = ledger.canary.clone();
-    let target = ledger
+    let (index, target) = ledger
         .events
         .iter()
         .enumerate()
         .rev()
-        .find(|(i, e)| {
-            e.kind == Kind::Switch
-                && !ledger.events[i + 1..]
-                    .iter()
-                    .any(|r| r.kind == Kind::Rollback && r.slot == e.slot && r.from == e.to)
-        })
-        .map(|(_, e)| e.clone())
+        .find(|(i, e)| e.kind == Kind::Switch && !ledger.undone(*i))
+        .map(|(i, e)| (i, e.clone()))
         .ok_or_else(|| anyhow::anyhow!("nothing to roll back: the ledger records no switch"))?;
     restore(paths, &target)?;
     if open
@@ -200,6 +194,7 @@ pub fn rollback(paths: &Paths, (now, date): (f64, &str), why: &str) -> anyhow::R
         why: why.to_string(),
         previous: None,
         written: None,
+        undoes: Some(index),
     };
     ledger.events.push(event.clone());
     ledger.save(paths)?;

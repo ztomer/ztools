@@ -118,6 +118,7 @@ pub fn observe(paths: &Paths, (now, date): (f64, &str), run: &Run) -> anyhow::Re
         why: format!("canary {passed}/{CANARY_RUNS}, {:.0}s", run.seconds),
         previous: None,
         written: None,
+        undoes: None,
     });
     if kind == Kind::Confirm {
         ledger.canary = None;
