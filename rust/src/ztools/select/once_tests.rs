@@ -68,6 +68,20 @@ fn a_dead_nights_claim_is_taken_over() {
 }
 
 #[test]
+fn a_dead_claim_that_cannot_be_removed_is_an_error_not_a_takeover() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("nightly.lock");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("owner"), "999999\n\nghost night\n").unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let got = super::once::claim(tmp.path());
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(got.is_err(), "{got:?}");
+    assert!(dir.join("owner").exists(), "the dead claim is still there");
+}
+
+#[test]
 fn a_failed_eval_says_why() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();

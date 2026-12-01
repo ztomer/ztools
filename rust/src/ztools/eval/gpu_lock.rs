@@ -166,6 +166,60 @@ pub fn is_expired(dir: &Path, max_idle: Duration) -> bool {
         .is_ok_and(|elapsed| elapsed >= max_idle)
 }
 
+/// How long a lock directory with no readable owner counts as being claimed:
+/// a start between its `mkdir` and its owner write. Past it, nobody is writing
+/// and the claim is a run that died in that window.
+pub const CLAIM_GRACE: Duration = Duration::from_secs(5);
+
+/// The lock's states, read from the directory and its owner file. This is the
+/// one place they are named: the GPU lock and the night lock (`select::once`)
+/// both decide by it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockState {
+    /// No directory.
+    Free,
+    /// A directory younger than [`CLAIM_GRACE`] whose owner is not written yet.
+    Claiming,
+    /// A live owner, active within the idle limit.
+    Held { label: String },
+    /// The owner is gone (or never written past the grace).
+    Dead,
+    /// A live owner idle past the limit: alive but stuck.
+    Wedged,
+}
+
+impl LockState {
+    /// Whether a start may clear the directory and claim the lock.
+    #[must_use]
+    pub const fn takeable(&self) -> bool {
+        matches!(self, Self::Free | Self::Dead | Self::Wedged)
+    }
+}
+
+/// The state of the lock at `dir`; `max_idle` of `None` never calls an owner
+/// wedged.
+#[must_use]
+pub fn classify(dir: &Path, max_idle: Option<Duration>) -> LockState {
+    let Ok(meta) = fs::metadata(dir) else {
+        return LockState::Free;
+    };
+    let age = meta
+        .modified()
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok());
+    match read_owner(dir) {
+        None if age.is_some_and(|a| a < CLAIM_GRACE) => LockState::Claiming,
+        Some(owner) if is_owner_alive(dir) => {
+            if max_idle.is_some_and(|max| is_expired(dir, max)) {
+                LockState::Wedged
+            } else {
+                LockState::Held { label: owner.2 }
+            }
+        }
+        _ => LockState::Dead,
+    }
+}
+
 fn force_remove(dir: &Path) {
     let _ = fs::remove_dir_all(dir);
 }
@@ -250,17 +304,16 @@ impl GpuLockGuard {
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if !is_owner_alive(dir) {
-                        force_remove(dir);
-                        continue;
-                    }
-                    if is_expired(dir, max_idle) {
+                    let state = classify(dir, Some(max_idle));
+                    if state.takeable() {
                         force_remove(dir);
                         continue;
                     }
                     if start.elapsed() >= timeout {
-                        let holder_label =
-                            read_owner(dir).map_or_else(|| "an unknown run".to_string(), |o| o.2);
+                        let holder_label = match state {
+                            LockState::Held { label } => label,
+                            _ => "a run still writing its claim".to_string(),
+                        };
                         bail!(
                             "GPU still held by {holder_label} after {timeout:?} — that session is measuring; do not restart osaurus under it"
                         );
@@ -296,6 +349,10 @@ impl Drop for GpuLockGuard {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "gpu_lock_states_tests.rs"]
+mod states_tests;
 
 #[cfg(test)]
 mod tests {

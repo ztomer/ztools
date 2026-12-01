@@ -10,7 +10,7 @@
 //! label, the GPU lock's own format) for its whole run; a start that finds it
 //! held by a live night does nothing, and a dead night's claim is taken over.
 
-use crate::ztools::eval::gpu_lock::{is_owner_alive, read_owner, start_time};
+use crate::ztools::eval::gpu_lock::{LockState, classify, read_owner, start_time};
 use std::path::{Path, PathBuf};
 
 /// The night's claim, released on drop.
@@ -46,24 +46,24 @@ pub fn claim(state_dir: &Path) -> std::io::Result<Claim> {
                 return Ok(Claim::Ours(NightLock { dir }));
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if is_owner_alive(&dir) || being_claimed(&dir) {
-                    let label = read_owner(&dir).map_or_else(|| "a night".into(), |o| o.2);
-                    return Ok(Claim::Held(label));
+                match classify(&dir, None) {
+                    LockState::Held { label } => return Ok(Claim::Held(label)),
+                    LockState::Claiming => return Ok(Claim::Held("a night".into())),
+                    // Free, Dead (and Wedged, which no idle limit here reaches).
+                    _ => clear(&dir)?,
                 }
-                std::fs::remove_dir_all(&dir)?;
             }
             Err(e) => return Err(e),
         }
     }
 }
 
-/// A claim whose owner is not written yet: another start is between creating
-/// it and writing its owner, so it is not a dead night's.
-fn being_claimed(dir: &Path) -> bool {
-    read_owner(dir).is_none()
-        && std::fs::metadata(dir)
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 5))
+/// Remove a dead claim; one already gone is not an error.
+fn clear(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 impl Drop for NightLock {
