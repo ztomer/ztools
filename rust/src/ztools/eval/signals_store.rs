@@ -100,17 +100,7 @@ fn write_store(path: &std::path::Path, signals: &SignalStore) -> std::io::Result
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    if let Ok(text) = std::fs::read_to_string(path)
-        && serde_json::from_str::<SignalStore>(&text).is_err()
-    {
-        let torn = path.with_extension("json.torn");
-        std::fs::rename(path, &torn)?;
-        eprintln!(
-            "\u{26a0} {} did not parse; kept as {}",
-            path.display(),
-            torn.display()
-        );
-    }
+    crate::state_file::set_aside_torn::<SignalStore>(path)?;
     let text = serde_json::to_string_pretty(signals).map_err(std::io::Error::other)?;
     std::fs::write(path, text)
 }

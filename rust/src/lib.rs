@@ -39,6 +39,7 @@ pub mod cli_ztools_twitter;
 pub mod config;
 pub mod manifest;
 pub mod plural;
+pub mod state_file;
 pub mod units;
 pub mod ztools;
 

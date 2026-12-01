@@ -172,6 +172,7 @@ pub fn save_historical_results(
         });
     }
 
+    crate::state_file::set_aside_torn::<BTreeMap<String, Vec<HistoryEntry>>>(&path)?;
     if let Ok(text) = serde_json::to_string_pretty(&history) {
         std::fs::write(&path, text)?;
     }

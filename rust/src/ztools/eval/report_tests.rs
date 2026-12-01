@@ -124,6 +124,22 @@ fn unmeasured_rows_never_enter_the_history() {
     assert_exact!(stats["real-model"].mean, 80.0);
 }
 
+/// HS.ZTOOLS: a torn history read as empty, and the save wrote this run alone
+/// over every model's history. It is set aside as `eval_history.json.torn`.
+#[test]
+fn a_torn_history_is_set_aside_not_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("eval_history.json"), "{\"m\": [").unwrap();
+    save_historical_results(
+        &run("real-model", vec![outcome("t", 80)], true),
+        Some(dir.path()),
+    )
+    .unwrap();
+    let torn = std::fs::read_to_string(dir.path().join("eval_history.json.torn")).unwrap();
+    assert_eq!(torn, "{\"m\": [");
+    assert!(load_history_entries(Some(dir.path())).contains_key("real-model"));
+}
+
 #[test]
 fn truncated_entries_are_written_marked_and_excluded_from_averages() {
     // MARKED, not dropped: the individual scores exist on disk...
