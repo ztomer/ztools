@@ -11,6 +11,13 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+### Fixed
+- **Hidden state machines made explicit (HS.ZTOOLS).** The GPU lock now waits for a claim whose owner is still being written. It used to take that claim, which put two runs on the GPU. The GPU lock and the night lock share one classifier (`gpu_lock::LockState`).
+- A torn `eval_history.json` or `eval_signals.json` is renamed to `*.torn` before the next write (`state_file::set_aside_torn`). It used to be read as empty and then overwritten with one run's data.
+- While `unloadable.json`, `rejected.json` or the switch ledger cannot be read, every candidate is barred, and the unreadable store is not overwritten. It used to be read as "no verdicts", which lifted every bar.
+- A rollback records which switch it undid. The old name matching found nothing for the third rollback of an a -> b -> a -> b slot. `selection.prev.toml`, a second copy of the ledger's previous selection that nothing read, is gone.
+- `twitter summarize` reads the tweet cache only through `--use-cache` and the configured path. The summarizer used to fall back to an old cache on its own when it was given no tweets.
+
 ## v3.32.1 — the think slot moves to gemma-4-e4b-it-8bit _(2026-11-29)_
 
 ### Changed
