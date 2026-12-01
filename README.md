@@ -205,8 +205,7 @@ Key suites:
 
 ```bash
 python3 -m pytest tools/tests -q     # tools/gpu_lock.sh, the bash half of the GPU lock
-ruff check tools/                    # PLW + BLE among the selected rules
-ruff format --check tools/
+"$GOH_DIR/gates/py_staged.sh" --all .   # ruff check + format check, every tracked .py
 ```
 
 `pyproject.toml` holds both configs: ruff at line-length 100, and pytest with
@@ -222,8 +221,9 @@ guard, which makes the sandbox checkable instead of assumed: `osaurus`/`pgrep`/`
 lock is redirected into the test's `tmp_path`, and the real lock must come out
 byte-identical. A test that forgets its stubs fails instead of reaching the machine.
 
-**`ruff` IS a gate.** `.gatesrc`'s `GOH_CI_STEPS` runs both `ruff check tools/` and
-`ruff format --check tools/`, so neither is on you any more. Read the list rather
+**`ruff` IS a gate.** `.gatesrc`'s `GOH_CI_STEPS` runs goh's Python layer,
+`py_staged.sh --all .` (ruff check and ruff format --check over every tracked .py), so
+neither is on you any more. Read the list rather
 than trusting this paragraph — it is `GOH_CI_STEPS` in `.gatesrc`, one line, and the
 next section quotes where to find it.
 

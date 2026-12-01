@@ -11,7 +11,7 @@
     "POLICY. Every measured file must hold at least file_floor. It is a FLOOR, not a per-file",
     "ratchet: the rust mode takes one uniform number (a per-target map is refused, exit 2), so",
     "a file may drift from 99% to 74.5% silently. Closing that needs per-file values upstream.",
-    "EXEMPTION, exactly one file. rust/src/ztools/twitter/native.rs measures 8/293 = 2.7%: it is",
+    "EXEMPTION, exactly one file. rust/src/ztools/twitter/native.rs measures 0/300 = 0% (2026-12-01, honest count; it read 8/293 before): it is",
     "the camoufox collect and login driver, and testing it means launching a real browser",
     "against a live session, which no test here may do. The key is RELATIVE TO THE PROJECT THE",
     "MERGER RUNS IN, which is rust/ (the step's last argument), so it reads src/..., not",
@@ -25,6 +25,6 @@
   "file_floor": 72.1,
   "tolerance": 0.0,
   "exempt": {
-    "src/ztools/twitter/native.rs": "8/293 covered: the camoufox collect+login driver. Only a real browser against a live session exercises it, which no test in this repo may launch, so a floor here would be fiction."
+    "src/ztools/twitter/native.rs": "0/300 covered (2026-12-01, honest count): the camoufox collect+login driver. Only a real browser against a live session exercises it, which no test in this repo may launch, so a floor here would be fiction."
   }
 }

@@ -53,8 +53,9 @@ unpoliced until that suffix list grows, and nothing warns you.
   proves the sandbox (machine-reaching commands stubbed, lock at `tmp_path`) rather
   than assuming it. Lint and format for `tools/` are configured in
   `pyproject.toml` (ruff, line-length 100, `PLW`/`BLE` selected because those are
-  the two that bit here). Both `ruff check tools/` and `ruff format --check tools/`
-  are steps in `.gatesrc`'s `GOH_CI_STEPS`, so the gate runs them; to see the real
+  the two that bit here). goh's Python layer (`py_staged.sh --all .`: ruff check
+  and ruff format --check over every tracked .py) is a step in `.gatesrc`'s
+  `GOH_CI_STEPS`, so the gate runs it; to see the real
   list rather than this summary, read `GOH_CI_STEPS` in `.gatesrc` (do not cite a
   line number — D3 removed the last one).
 - Add discovered test patterns or bugs to `docs/TESTING.md` immediately

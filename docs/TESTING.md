@@ -21,7 +21,7 @@ language-neutral and kept below.
 **Run what the gate runs.** `tools/gate.sh --full` (= `make ci` = the pre-push hook) is
 one step list declared once in `GOH_CI_STEPS` (`.gatesrc`): the house Rust gate (fmt,
 clippy `-D warnings`, no `#[allow]`), `cargo audit`, the emoji gate, the 500-line cap,
-`cargo test --all-features`, the tools pytest, `ruff check tools/`, the vendored crate's
+`cargo test --all-features`, the tools pytest, goh's Python layer (ruff over every tracked .py), the vendored crate's
 own test suite, the coverage floor, and a secrets scan that names `vendor/` explicitly
 (rather than inheriting the `GOH_EXCLUDE` that exempts it from the length/emoji checks).
 A green `cargo test` alone proves less than it looks: it misses coverage regressions and

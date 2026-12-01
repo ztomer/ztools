@@ -123,7 +123,13 @@ export GOH_DIR="${GOH_DIR:-$HOME/Projects/gates_of_heck}"
 # pytest-xdist (`-n auto`, 3.8.0; ci.yml installs it): 228 passed serial and 228 passed on
 # three parallel runs, nothing skipped; serial 98 s against 26-40 s at load 50-140.
 GOH_CI_JOBS=2
-GOH_CI_STEPS='"$GOH_DIR/gates/coverage_gate.sh" --lang rust --floor 95 --floors-json "$PWD/tools/coverage_floors.jsonc" rust:[rust-target] "$GOH_DIR/gates/rust_gate.sh" . rust:python3 "$GOH_DIR/lib/advisory_db.py" run --fetch -- cargo audit --file rust/Cargo.lock:cargo deny --manifest-path rust/Cargo.toml check -D warnings:tools/shell_lint_extra.sh:python3 tools/check_osaurus_door.py:[vendor-target] python3 tools/vendor_lint_ratchet.py:"$GOH_DIR/gates/structural.sh" --full:[rust-target] cargo test --manifest-path rust/Cargo.toml --all-features --doc:python3 -m pytest tools/tests -q -n auto:ruff check tools/:ruff format --check tools/:"$GOH_DIR/gates/goh.sh" status-markers:[vendor-target] cargo test --manifest-path vendor/camoufox-rs/Cargo.toml --all-features:"$GOH_DIR/gates/goh.sh" secrets'
+# THE PYTHON LAYER (ZT.GATEPYLAYER, 2026-12-01) is goh's push half of the commit gate's
+# py_staged.sh: `py_staged.sh --all .` runs ruff check (plus the house PLW1510 floor) and ruff
+# format --check over EVERY tracked .py. It replaced `ruff check tools/` + `ruff format --check
+# tools/`, which missed conf/__init__.py and were not the layer `goh layer-parity` reads for.
+# The pytest suite stays its own step (xdist), so this is --all, not py_gate.sh, which would
+# run the suite a second time, serially. tools/tests/test_python_layer.py pins it.
+GOH_CI_STEPS='"$GOH_DIR/gates/coverage_gate.sh" --lang rust --floor 95 --floors-json "$PWD/tools/coverage_floors.jsonc" rust:[rust-target] "$GOH_DIR/gates/rust_gate.sh" . rust:python3 "$GOH_DIR/lib/advisory_db.py" run --fetch -- cargo audit --file rust/Cargo.lock:cargo deny --manifest-path rust/Cargo.toml check -D warnings:tools/shell_lint_extra.sh:python3 tools/check_osaurus_door.py:[vendor-target] python3 tools/vendor_lint_ratchet.py:"$GOH_DIR/gates/structural.sh" --full:[rust-target] cargo test --manifest-path rust/Cargo.toml --all-features --doc:python3 -m pytest tools/tests -q -n auto:"$GOH_DIR/gates/py_staged.sh" --all .:"$GOH_DIR/gates/goh.sh" status-markers:[vendor-target] cargo test --manifest-path vendor/camoufox-rs/Cargo.toml --all-features:"$GOH_DIR/gates/goh.sh" secrets'
 
 # Every child process names where its stdin comes from (`goh
 # subprocess-stdin`). The house turned this one on for every repo on 2026-10-13;
