@@ -130,6 +130,39 @@ fn load_degrades_to_empty_and_save_roundtrips() {
     drop(env);
 }
 
+/// HS.ZTOOLS: a live store that exists but does not parse reads as empty, so
+/// the run's save would write over every learned rate with this run's alone.
+/// It is kept beside the store as `eval_signals.json.torn`, and said.
+#[test]
+#[serial]
+fn a_torn_store_is_kept_aside_not_written_over() {
+    let env = TestEnv::new();
+    env.write(
+        "EVAL_SIGNALS_DIR",
+        "eval_signals.json",
+        "{\"m0\": {\"t\": 1",
+    );
+    let mut store = load_signals();
+    store.insert("m".to_string(), serde_json::json!({"t": 2}));
+    save_signals(&store);
+    let dir = env.path("EVAL_SIGNALS_DIR");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("eval_signals.json.torn")).unwrap(),
+        "{\"m0\": {\"t\": 1",
+        "the torn store is kept for a human"
+    );
+    assert_eq!(load_signals()["m"]["t"], 2, "this run's rates are saved");
+    // A store that cannot be written is said, never a panic or a lost eval.
+    std::fs::remove_file(dir.join("eval_signals.json")).unwrap();
+    std::fs::create_dir(dir.join("eval_signals.json")).unwrap();
+    save_signals(&store);
+    assert!(
+        dir.join("eval_signals.json").is_dir(),
+        "nothing was written over it"
+    );
+    drop(env);
+}
+
 #[test]
 #[serial]
 fn the_capability_estimator_rederives_only_from_clean_samples() {

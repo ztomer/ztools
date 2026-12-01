@@ -84,12 +84,33 @@ pub fn load_signals() -> SignalStore {
 }
 
 /// Write the live store (never the seed), creating its directory.
+///
+/// A live store that exists but does not parse was read as empty, so writing
+/// over it would lose every learned rate: it is kept as
+/// `eval_signals.json.torn` first, and said (HS.ZTOOLS). A failed write is
+/// said too; the eval's scores do not depend on it.
 pub fn save_signals(signals: &SignalStore) {
     let path = signals_path();
+    if let Err(e) = write_store(&path, signals) {
+        eprintln!("\u{26a0} eval signals not saved to {}: {e}", path.display());
+    }
+}
+
+fn write_store(path: &std::path::Path, signals: &SignalStore) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent)?;
     }
-    if let Ok(text) = serde_json::to_string_pretty(signals) {
-        let _ = std::fs::write(path, text);
+    if let Ok(text) = std::fs::read_to_string(path)
+        && serde_json::from_str::<SignalStore>(&text).is_err()
+    {
+        let torn = path.with_extension("json.torn");
+        std::fs::rename(path, &torn)?;
+        eprintln!(
+            "\u{26a0} {} did not parse; kept as {}",
+            path.display(),
+            torn.display()
+        );
     }
+    let text = serde_json::to_string_pretty(signals).map_err(std::io::Error::other)?;
+    std::fs::write(path, text)
 }
