@@ -12,6 +12,7 @@ pub mod rejected;
 pub mod replay;
 pub mod rule;
 pub mod unloadable;
+pub mod verdicts;
 
 #[cfg(test)]
 mod nightly_tests;
@@ -25,6 +26,8 @@ mod replay_tests;
 mod rule_tests;
 #[cfg(test)]
 mod unloadable_tests;
+#[cfg(test)]
+mod verdicts_tests;
 
 pub use replay::{Replay, ReplayInput, replay};
 pub use rule::{Decision, Measure, Rule, decide};

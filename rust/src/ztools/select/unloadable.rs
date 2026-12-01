@@ -31,27 +31,20 @@ pub fn path(state_dir: &Path) -> PathBuf {
     state_dir.join("unloadable.json")
 }
 
-/// The records on disk; a missing or unreadable file is none.
-#[must_use]
-pub fn load(state_dir: &Path) -> BTreeMap<String, Unloadable> {
-    std::fs::read_to_string(path(state_dir))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
-}
-
-/// Record `repo` as unloadable.
+/// The records on disk; a missing file is none.
 ///
 /// # Errors
-/// When the state directory or the file cannot be written.
+/// When the file is unreadable ([`super::verdicts::load`]).
+pub fn load(state_dir: &Path) -> Result<BTreeMap<String, Unloadable>, String> {
+    super::verdicts::load(&path(state_dir))
+}
+
+/// Record `repo`.
+///
+/// # Errors
+/// When the store is unreadable or cannot be written.
 pub fn record(state_dir: &Path, repo: &str, rec: Unloadable) -> std::io::Result<()> {
-    let mut all = load(state_dir);
-    all.insert(repo.to_string(), rec);
-    std::fs::create_dir_all(state_dir)?;
-    let text = serde_json::to_string_pretty(&all).map_err(std::io::Error::other)?;
-    let tmp = path(state_dir).with_extension("json.tmp");
-    std::fs::write(&tmp, text + "\n")?;
-    std::fs::rename(tmp, path(state_dir))
+    super::verdicts::record(&path(state_dir), repo, rec)
 }
 
 /// Why `name` (a repo id or its short name) may not be loaded on Osaurus
@@ -60,8 +53,11 @@ pub fn record(state_dir: &Path, repo: &str, rec: Unloadable) -> std::io::Result<
 #[must_use]
 pub fn why(state_dir: &Path, name: &str, osaurus: Option<&str>) -> Option<String> {
     let lower = name.to_lowercase();
-    load(state_dir)
-        .into_iter()
+    let all = match load(state_dir) {
+        Ok(all) => all,
+        Err(why) => return Some(super::verdicts::unreadable(&why)),
+    };
+    all.into_iter()
         .find(|(repo, r)| {
             (repo.to_lowercase() == lower || r.model.to_lowercase() == lower)
                 && match (r.osaurus.as_deref(), osaurus) {

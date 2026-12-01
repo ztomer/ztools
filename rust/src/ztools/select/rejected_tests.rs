@@ -233,7 +233,7 @@ fn the_live_night_records_the_hub_revision_it_downloaded() {
     let mut s = staged_cand(&night);
     s.revision = Some("abc123".into());
     night.reject_by_rule(&s, "think: +2.0").unwrap();
-    let rec = &rejected::load(&night.state_dir)[CAND];
+    let rec = &rejected::load(&night.state_dir).unwrap()[CAND];
     assert_eq!(
         (rec.revision.as_deref(), rec.osaurus.as_deref()),
         (Some("abc123"), Some("1.0.4"))

@@ -96,9 +96,10 @@ impl LiveNight {
         }
         let (now, _) = crate::ztools::autoswitch::clock();
         let short = crate::ztools::refcheck::short_name(name);
-        crate::ztools::autoswitch::Ledger::load(&self.switch_paths())
-            .ok()?
-            .bar(&short, now)
+        match crate::ztools::autoswitch::Ledger::load(&self.switch_paths()) {
+            Ok(ledger) => ledger.bar(&short, now),
+            Err(e) => Some(super::verdicts::unreadable(&e.to_string())),
+        }
     }
 
     /// The directories this job staged for `model` and then switched in:

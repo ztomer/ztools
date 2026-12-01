@@ -135,7 +135,7 @@ fn the_live_night_unstages_a_wedging_candidate_and_never_loads_it_again() {
     assert!(err.to_string().contains("wedged, restart it"), "{err:#}");
     assert!(!night.model_dir(RAPTOR).exists(), "the weights are deleted");
     assert_eq!(night.staged().len(), 0, "no longer staged");
-    let rec = &unloadable::load(&state)[RAPTOR];
+    let rec = &unloadable::load(&state).unwrap()[RAPTOR];
     assert_eq!(rec.osaurus.as_deref(), Some("1.0.3"));
     assert!(rec.why.contains("model-eval exited"), "{rec:?}");
     let findings = std::fs::read_to_string(state.join("findings.md")).unwrap();
@@ -214,5 +214,5 @@ fn barring_by_hand_records_and_deletes_the_staged_copy_without_loading() {
     assert!(night.excluded("raptor-0.7-4b-jang_6m").is_some());
     let again = crate::cli_models_nightly::bar_with(&mut night, RAPTOR, "again").unwrap();
     assert!(!again.contains("staged copy"), "{again}");
-    assert_eq!(unloadable::load(&night.state_dir).len(), 1);
+    assert_eq!(unloadable::load(&night.state_dir).unwrap().len(), 1);
 }
