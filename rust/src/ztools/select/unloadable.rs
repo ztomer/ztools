@@ -25,10 +25,13 @@ pub struct Unloadable {
     pub why: String,
 }
 
+/// The store's file name.
+const FILE: &str = "unloadable.json";
+
 /// `state/unloadable.json`: repo to its record.
 #[must_use]
 pub fn path(state_dir: &Path) -> PathBuf {
-    state_dir.join("unloadable.json")
+    state_dir.join(FILE)
 }
 
 /// The records on disk; a missing file is none.
@@ -44,7 +47,7 @@ pub fn load(state_dir: &Path) -> Result<BTreeMap<String, Unloadable>, String> {
 /// # Errors
 /// When the store is unreadable or cannot be written.
 pub fn record(state_dir: &Path, repo: &str, rec: Unloadable) -> std::io::Result<()> {
-    super::verdicts::record(&path(state_dir), repo, rec)
+    super::verdicts::record(state_dir, FILE, repo, rec)
 }
 
 /// Why `name` (a repo id or its short name) may not be loaded on Osaurus

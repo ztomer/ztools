@@ -24,21 +24,21 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Result<BTreeMap<String, T>, Str
     }
 }
 
-/// Add `repo`'s record to the store at `path`, written whole.
+/// Add `repo`'s record to the store `name` in `dir`, written whole.
 ///
 /// # Errors
 /// When the store is unreadable (it is not overwritten) or cannot be written.
 pub fn record<T: Serialize + DeserializeOwned>(
-    path: &Path,
+    dir: &Path,
+    name: &str,
     repo: &str,
     rec: T,
 ) -> std::io::Result<()> {
+    let path = dir.join(name);
     let mut all: BTreeMap<String, T> =
-        load(path).map_err(|why| std::io::Error::other(format!("{why}; not overwritten")))?;
+        load(&path).map_err(|why| std::io::Error::other(format!("{why}; not overwritten")))?;
     all.insert(repo.to_string(), rec);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    std::fs::create_dir_all(dir)?;
     let text = serde_json::to_string_pretty(&all).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text + "\n")?;

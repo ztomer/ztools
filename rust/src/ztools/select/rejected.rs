@@ -84,10 +84,13 @@ pub fn basis(
         .collect()
 }
 
+/// The store's file name.
+const FILE: &str = "rejected.json";
+
 /// `state/rejected.json`: repo to its record.
 #[must_use]
 pub fn path(state_dir: &Path) -> PathBuf {
-    state_dir.join("rejected.json")
+    state_dir.join(FILE)
 }
 
 /// The records on disk; a missing file is none.
@@ -103,7 +106,7 @@ pub fn load(state_dir: &Path) -> Result<BTreeMap<String, Rejected>, String> {
 /// # Errors
 /// When the store is unreadable or cannot be written.
 pub fn record(state_dir: &Path, repo: &str, rec: Rejected) -> std::io::Result<()> {
-    super::verdicts::record(&path(state_dir), repo, rec)
+    super::verdicts::record(state_dir, FILE, repo, rec)
 }
 
 fn differs(then: Option<&str>, now: Option<&str>) -> bool {
