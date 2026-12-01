@@ -46,7 +46,7 @@ license = "MIT"
 # correctness campaign with its own review, not a lint sweep.
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-nursery = { level = "warn", priority = -1 }
+# nursery dropped 2026-12-01 (owner ruling #869, GOH.NONURSERY): unstable, known false positives.
 
 [dependencies]
 anyhow = "1"
