@@ -8,15 +8,36 @@
 use crate::ztools::autoswitch::canary::{Run, Verdict};
 use std::collections::BTreeMap;
 
+/// What one call came to. "Accepted" implies "answered", so the two are one
+/// state, never two booleans that could disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// The model did not answer (it did not load, or the call failed).
+    Silent,
+    /// It answered and the renamer's own gate refused the name.
+    Refused,
+    /// The gate took the name.
+    Accepted,
+}
+
+impl Answer {
+    /// The outcome of a call whose result is the accepted name, if any.
+    #[must_use]
+    pub const fn of(result: &anyhow::Result<Option<String>>) -> Self {
+        match result {
+            Err(_) => Self::Silent,
+            Ok(None) => Self::Refused,
+            Ok(Some(_)) => Self::Accepted,
+        }
+    }
+}
+
 /// One model call the renamer made.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
     pub slot: &'static str,
     pub model: String,
-    /// The model answered at all (it loaded, the call returned).
-    pub answered: bool,
-    /// The renamer's own gate took the answer.
-    pub accepted: bool,
+    pub answer: Answer,
     /// Wall seconds, the hold (a cold load) included.
     pub seconds: f64,
 }
@@ -47,8 +68,8 @@ impl Watch {
         by.into_iter()
             .map(|((slot, model), asks)| {
                 let n = asks.len();
-                let silent = asks.iter().filter(|a| !a.answered).count();
-                let refused = asks.iter().filter(|a| a.answered && !a.accepted).count();
+                let count = |want| asks.iter().filter(|a| a.answer == want).count();
+                let (silent, refused) = (count(Answer::Silent), count(Answer::Refused));
                 let verdict = if silent > 0 {
                     Verdict::Failed(format!("the model did not answer {silent} of {n} calls"))
                 } else if refused * 2 > n {

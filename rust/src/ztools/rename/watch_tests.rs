@@ -1,14 +1,29 @@
-use super::{Ask, Watch};
+use super::{Answer, Ask, Watch};
 use crate::ztools::autoswitch::canary::Verdict;
 
 fn ask(slot: &'static str, answered: bool, accepted: bool, seconds: f64) -> Ask {
+    let answer = match (answered, accepted) {
+        (false, _) => Answer::Silent,
+        (true, false) => Answer::Refused,
+        (true, true) => Answer::Accepted,
+    };
     Ask {
         slot,
         model: format!("m-{slot}"),
-        answered,
-        accepted,
+        answer,
         seconds,
     }
+}
+
+/// HS.ZTOOLS: a call's outcome was two booleans, `answered` and `accepted`,
+/// and "accepted without an answer" was a value nothing could reach but
+/// everything had to read around. One of three, from the call's own result.
+#[test]
+fn a_calls_answer_is_one_of_three_read_from_its_result() {
+    let silent: anyhow::Result<Option<String>> = Err(anyhow::anyhow!("no load"));
+    assert_eq!(Answer::of(&silent), Answer::Silent);
+    assert_eq!(Answer::of(&Ok(None)), Answer::Refused);
+    assert_eq!(Answer::of(&Ok(Some("sunset".into()))), Answer::Accepted);
 }
 
 #[test]

@@ -118,8 +118,7 @@ fn name_image(
     watch.push(watch::Ask {
         slot,
         model: model.clone(),
-        answered: answer.is_ok(),
-        accepted: candidate.is_some(),
+        answer: watch::Answer::of(&answer),
         seconds: started.elapsed().as_secs_f64(),
     });
 
