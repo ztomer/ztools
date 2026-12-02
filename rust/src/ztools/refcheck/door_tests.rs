@@ -259,3 +259,16 @@ fn a_cli_that_never_exits_is_killed_at_the_ceiling_and_the_lock_is_freed() {
     let lock = crate::ztools::eval::gpu_lock::lock_dir();
     assert!(!lock.join("owner").exists(), "the GPU lock is still held");
 }
+
+/// ZT.DOORTIMEOUT's pipe reader: a child spawned without a pipe has nothing
+/// to read, and that is an empty text, not a hang or a panic; a pipe is read
+/// to its end.
+#[test]
+fn a_missing_pipe_drains_to_nothing_and_a_present_one_to_its_end() {
+    assert_eq!(door::drain(None::<std::io::Empty>).join().unwrap(), "");
+    let bytes: &'static [u8] = b"line one\nline two\n";
+    assert_eq!(
+        door::drain(Some(bytes)).join().unwrap(),
+        "line one\nline two\n"
+    );
+}

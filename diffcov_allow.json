@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "file": "rust/src/ztools/refcheck/door.rs",
+      "text": ".with_context(|| format!(\"waiting for {line}\"))?",
+      "reason": "run_now's try_wait error (ZT.DOORTIMEOUT): waitpid on a child this function spawned and alone reaps fails only with ECHILD or EINVAL, neither of which a test can cause without reaping the child behind std's back; the success and the timeout arms are tested in door_tests"
+    }
+  ]
+}

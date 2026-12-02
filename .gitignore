@@ -147,6 +147,8 @@ logs/
 !tests/fixtures/**/*.json
 # goh estate seeds are this repository's own tracked facts (GOH.SEEDPRIVATE)
 !/*_seed.json
+# goh's diff-coverage allowlist: each unreachable line with its reason
+!/diffcov_allow.json
 *.csv
 *.txt
 !tests/fixtures/**/*.txt

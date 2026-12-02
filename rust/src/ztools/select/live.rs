@@ -318,8 +318,8 @@ impl Night for LiveNight {
         let file = tempfile::Builder::new()
             .prefix("ztools-bench-")
             .suffix(".json")
-            .tempfile()
-            .map_err(|e| e.to_string())?;
+            .tempfile_in(&self.state_dir)
+            .map_err(|e| format!("bench file in {}: {e}", self.state_dir.display()))?;
         let tokens = BENCH_PROMPT_TOKENS.to_string();
         let out = crate::ztools::refcheck::door::run_as(
             "ztools models nightly: osaurus bench",

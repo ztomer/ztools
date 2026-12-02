@@ -81,18 +81,29 @@ pub fn night(
     current: TaskIdentities,
 ) -> Result<()> {
     let state_dir = home().join(".local/state/ztools/models");
-    let mut live = LiveNight {
+    let mut live = live_night(config, slots, current, state_dir.clone())?;
+    finish_night(&mut live, &state_dir)
+}
+
+/// This Mac's night: the live HF Hub, this config's Osaurus, `~/MLXModels`,
+/// and the `osaurus` CLI on the PATH. One construction for `night` and `bar`.
+fn live_night(
+    config: &ZtoolsConfig,
+    slots: BTreeMap<String, String>,
+    current: TaskIdentities,
+    state_dir: std::path::PathBuf,
+) -> Result<LiveNight> {
+    Ok(LiveNight {
         hf: crate::ztools::scout::feeds::HF.to_string(),
         osaurus_url: config.osaurus_url.clone(),
         slots,
         current,
         models_root: home().join("MLXModels"),
-        state_dir: state_dir.clone(),
+        state_dir,
         exe: std::env::current_exe()?,
         osaurus_version: crate::ztools::scout::local::osaurus_version(),
         osaurus: std::path::PathBuf::from("osaurus"),
-    };
-    finish_night(&mut live, &state_dir)
+    })
 }
 
 /// Run `live`'s night, act on the slots the rule switched (by the mode:
@@ -192,17 +203,7 @@ pub fn act_on(live: &LiveNight, outcome: &Outcome, (now, date): (f64, &str)) -> 
 /// When the record, the deletion or the findings line cannot be written.
 pub fn bar(config: &ZtoolsConfig, repo: &str, why: &str) -> Result<()> {
     let state_dir = home().join(".local/state/ztools/models");
-    let mut live = LiveNight {
-        hf: crate::ztools::scout::feeds::HF.to_string(),
-        osaurus_url: config.osaurus_url.clone(),
-        slots: BTreeMap::new(),
-        current: BTreeMap::new(),
-        models_root: home().join("MLXModels"),
-        state_dir,
-        exe: std::env::current_exe()?,
-        osaurus_version: crate::ztools::scout::local::osaurus_version(),
-        osaurus: std::path::PathBuf::from("osaurus"),
-    };
+    let mut live = live_night(config, BTreeMap::new(), BTreeMap::new(), state_dir)?;
     println!("✓ {}", bar_with(&mut live, repo, why)?);
     Ok(())
 }

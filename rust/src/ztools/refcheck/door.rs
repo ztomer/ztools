@@ -217,7 +217,7 @@ fn run_now(
 
 /// Read a pipe to its end on its own thread, so a chatty CLI never blocks on a
 /// full pipe while the ceiling is watched.
-fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+pub(super) fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut p) = pipe {

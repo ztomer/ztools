@@ -15,6 +15,8 @@ pub mod unloadable;
 pub mod verdicts;
 
 #[cfg(test)]
+mod bench_tests;
+#[cfg(test)]
 mod nightly_tests;
 #[cfg(test)]
 mod once_tests;

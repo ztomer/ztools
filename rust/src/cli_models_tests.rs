@@ -140,3 +140,31 @@ fn follow_think_against_a_dead_server_is_an_error_not_a_plan() {
     let err = run(&config, &ModelsCmd::FollowThink { dry_run: true }).unwrap_err();
     assert!(format!("{err:#}").contains("export"), "{err:#}");
 }
+
+/// `ztools models nightly` beside a running night does nothing and says so
+/// (LM.INCUMBENTFAIL): it builds this Mac's night, finds the claim held, and
+/// returns before any read, stage or eval.
+#[test]
+fn a_night_beside_a_running_one_does_nothing() {
+    let _env = crate::test_env::TestEnv::new();
+    let state = dirs::home_dir()
+        .expect("the sandbox home")
+        .join(".local/state/ztools/models");
+    let running = crate::ztools::select::once::claim(&state).expect("the first claim");
+    assert!(matches!(
+        running,
+        crate::ztools::select::once::Claim::Ours(_)
+    ));
+    crate::cli_models_nightly::night(
+        &ZtoolsConfig::default(),
+        std::collections::BTreeMap::new(),
+        crate::ztools::eval::task_fingerprint::TaskIdentities::new(),
+    )
+    .expect("a held night is not an error");
+    let written: Vec<_> = std::fs::read_dir(&state)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(written, ["nightly.lock"], "the second night wrote nothing");
+}
