@@ -99,6 +99,9 @@ pub(super) const CLEARED: &[&str] = &[
     // residency::Timing::from_env: the release grace. Cleared, so an operator's exported value
     // cannot shorten or lengthen what a release test waits.
     "ZTOOLS_RELEASE_GRACE_SECS",
+    // eval::gpu_lock::claim_grace: the house lock's claim grace. Cleared, so an operator's
+    // exported value cannot move which ownerless lock a classifier test calls stale.
+    "GPU_LOCK_CLAIM_GRACE",
 ];
 
 /// Variables read by code OUTSIDE the crate — the house gate's checkout
@@ -128,6 +131,7 @@ pub(super) const MANAGED: &[&str] = &[
     "EVAL_OUTPUT_DIR",
     "EVAL_SAVE_OUTPUTS",
     "EVAL_SIGNALS_DIR",
+    "GPU_LOCK_CLAIM_GRACE",
     "HF_HOME",
     "HOME",
     "MLX_MODELS_DIR",

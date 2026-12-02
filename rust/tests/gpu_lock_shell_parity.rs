@@ -20,7 +20,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ztools::eval::gpu_lock::{
-    DEFAULT_LOCK_DIR, DIR_ENV, GpuLockGuard, foreign_holder, is_owner_alive, read_owner,
+    CLAIM_GRACE_ENV, DEFAULT_LOCK_DIR, DIR_ENV, GpuLockGuard, LockState, classify, foreign_holder,
+    is_owner_alive, read_owner, start_time,
 };
 use ztools::test_env::TestEnv;
 
@@ -152,4 +153,177 @@ fn rust_can_read_a_shell_owner_file() {
     assert_eq!(label.trim(), expected);
     assert!(alive, "a live bash holder must read as alive");
     assert_eq!(foreign.as_deref(), Some(expected.as_str()));
+}
+
+/// THE house classifier's word for the lock at `dir` (`python3 gpu_lock.py state`, which the
+/// shell half asks too): free, held, stale or claiming.
+fn house_state(goh: &Path, dir: &Path) -> String {
+    let mut cmd = Command::new("python3");
+    cmd.arg(goh.join("lib/gpu_lock/gpu_lock.py"))
+        .arg("state")
+        .env(DIR_ENV, dir);
+    match std::env::var_os(CLAIM_GRACE_ENV) {
+        Some(grace) => cmd.env(CLAIM_GRACE_ENV, grace),
+        None => cmd.env_remove(CLAIM_GRACE_ENV),
+    };
+    let out = cmd.output().expect("python3 runs");
+    assert!(out.status.success(), "house classifier failed: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// The house classifier's default claim grace, read from its own source.
+fn house_grace(goh: &Path) -> Duration {
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            "import sys, runpy; print(runpy.run_path(sys.argv[1])['CLAIM_GRACE'])",
+        ])
+        .arg(goh.join("lib/gpu_lock/gpu_lock.py"))
+        .output()
+        .expect("python3 runs");
+    let secs: f64 = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .expect("a number");
+    Duration::from_secs_f64(secs)
+}
+
+/// Rust's state under the house's name for it. `None` idle limit: the house classifier
+/// knows nothing of wedging (that is acquire's separate expiry check), so neither side
+/// is asked about it here.
+fn rust_state(dir: &Path) -> &'static str {
+    match classify(dir, None) {
+        LockState::Free => "free",
+        LockState::Claiming => "claiming",
+        LockState::Held { .. } | LockState::Wedged => "held",
+        LockState::Dead => "stale",
+    }
+}
+
+/// How a case lays its lock down.
+type Plant = Box<dyn Fn(&Path)>;
+
+fn claim_aged(dir: &Path, by: Duration) {
+    std::fs::create_dir_all(dir).unwrap();
+    let then = std::time::SystemTime::now()
+        .checked_sub(by)
+        .expect("a past time");
+    std::fs::File::open(dir)
+        .unwrap()
+        .set_modified(then)
+        .unwrap();
+}
+
+fn plant(dir: &Path, pid: u32, start: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("owner"), format!("{pid}\n{start}\nplanted\n")).unwrap();
+}
+
+/// ZTOOLS.GPULOCKCLASSIFY: the six states the house lock tests (goh
+/// `test_both_halves_classify_every_state_the_same`), each planted once and read by both
+/// classifiers, plus the claim grace's two edges. A Rust client that calls a claim stale
+/// while the house still waits on it would break the mkdir winner's lock: two runs on the GPU.
+#[test]
+#[serial_test::serial]
+fn rust_classifies_every_lock_state_as_the_house_does() {
+    let Some(goh) = goh_dir() else {
+        eprintln!("SKIP: gates_of_heck not checked out; house classifier unavailable");
+        return;
+    };
+    let _env = TestEnv::new();
+    let grace = house_grace(&goh);
+    let second = Duration::from_secs(1);
+    let inside = grace
+        .checked_sub(second)
+        .expect("the grace exceeds a second");
+    // This test's own process is the live holder, as in the house test: nothing to reap.
+    let live = std::process::id();
+    let td = tempfile::tempdir().unwrap();
+    let cases: Vec<(&str, &str, Plant)> = vec![
+        ("free", "free", Box::new(|_| {})),
+        (
+            "held",
+            "held",
+            Box::new(move |d| plant(d, live, &start_time(live))),
+        ),
+        (
+            "dead owner",
+            "stale",
+            Box::new(|d| plant(d, 2_000_000_000, "Thu Jan 1 00:00:00 1970")),
+        ),
+        (
+            "recycled pid",
+            "stale",
+            Box::new(move |d| plant(d, live, "Thu Jan 1 00:00:00 1970")),
+        ),
+        (
+            "young claim",
+            "claiming",
+            Box::new(|d| claim_aged(d, Duration::ZERO)),
+        ),
+        (
+            "old claim",
+            "stale",
+            Box::new(move |d| claim_aged(d, grace * 2)),
+        ),
+        (
+            "claim inside the grace",
+            "claiming",
+            Box::new(move |d| claim_aged(d, inside)),
+        ),
+        (
+            "claim past the grace",
+            "stale",
+            Box::new(move |d| claim_aged(d, grace + second)),
+        ),
+    ];
+    let mut seen = Vec::new();
+    for (i, (name, want, setup)) in cases.iter().enumerate() {
+        let dir = td.path().join(format!("{i}.lock"));
+        setup(&dir);
+        seen.push((*name, *want, house_state(&goh, &dir), rust_state(&dir)));
+    }
+    for (name, want, house, rust) in &seen {
+        assert_eq!(
+            house, want,
+            "{name}: the house classifier moved; re-read it"
+        );
+        assert_eq!(
+            rust, want,
+            "{name}: ztools says {rust}, the house says {house}"
+        );
+    }
+}
+
+/// Both house halves take the grace from `GPU_LOCK_CLAIM_GRACE`; a Rust client that kept its
+/// default under that override would wait on a claim the house reclaims, or break one it waits on.
+#[test]
+#[serial_test::serial]
+fn rust_reads_the_claim_grace_override_as_the_house_does() {
+    let Some(goh) = goh_dir() else {
+        eprintln!("SKIP: gates_of_heck not checked out; house classifier unavailable");
+        return;
+    };
+    let td = tempfile::tempdir().unwrap();
+    let dir = td.path().join("gpu.lock");
+    claim_aged(&dir, Duration::from_secs(5));
+    let env = TestEnv::new().with(CLAIM_GRACE_ENV, std::ffi::OsStr::new("3"));
+    assert_eq!(
+        house_state(&goh, &dir),
+        "stale",
+        "the house ignored its override"
+    );
+    assert_eq!(
+        rust_state(&dir),
+        "stale",
+        "ztools ignored GPU_LOCK_CLAIM_GRACE"
+    );
+    // One guard: a second TestEnv while this one lives deadlocks on its lock.
+    env.set_managed(CLAIM_GRACE_ENV, std::ffi::OsStr::new("30"));
+    assert_eq!(house_state(&goh, &dir), "claiming");
+    assert_eq!(
+        rust_state(&dir),
+        "claiming",
+        "ztools ignored GPU_LOCK_CLAIM_GRACE"
+    );
 }

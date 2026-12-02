@@ -163,11 +163,35 @@ class TestTheShellHalfReclaims:
 
     def test_a_lock_with_no_owner_file_is_stale(self, tmp_path):
         """A run that died between the mkdir and the write leaves a lock nobody
-        alive can ever release."""
+        alive can ever release -- once it is older than the claim grace. Aged
+        past it here, and the grace pinned, so the case is a dead claimer and
+        not a start still writing its record (GOH.GPULOCKHALFOWNER)."""
         lock = tmp_path / "gpu.lock"
         lock.mkdir()
-        r = sh('gpu_lock_acquire "mine" && echo ACQUIRED', lock, {"GPU_LOCK_TIMEOUT": "0"})
+        old = time.time() - 100
+        os.utime(lock, (old, old))
+        r = sh(
+            'gpu_lock_acquire "mine" && echo ACQUIRED',
+            lock,
+            {"GPU_LOCK_TIMEOUT": "0", "GPU_LOCK_CLAIM_GRACE": "10"},
+        )
         assert "ACQUIRED" in r.stdout
+
+    def test_a_young_lock_with_no_owner_file_is_being_claimed(self, tmp_path):
+        """The mkdir winner has not written its record yet. Reading that as a
+        dead owner let two racing starts both take the GPU; the house lock
+        waits on it and never breaks it (GOH.GPULOCKHALFOWNER)."""
+        lock = tmp_path / "gpu.lock"
+        lock.mkdir()
+        r = sh(
+            'gpu_lock_acquire "mine" && echo ACQUIRED',
+            lock,
+            {"GPU_LOCK_TIMEOUT": "0", "GPU_LOCK_CLAIM_GRACE": "10"},
+        )
+        assert r.returncode != 0
+        assert "ACQUIRED" not in r.stdout
+        assert "being claimed by a starting run" in r.stdout + r.stderr
+        assert lock.is_dir() and not (lock / "owner").exists()
 
     def test_a_live_but_silent_owner_is_reclaimed(self, tmp_path):
         """Release #3, measured from the last heartbeat rather than acquisition."""

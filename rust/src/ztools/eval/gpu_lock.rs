@@ -166,10 +166,21 @@ pub fn is_expired(dir: &Path, max_idle: Duration) -> bool {
         .is_ok_and(|elapsed| elapsed >= max_idle)
 }
 
-/// How long a lock directory with no readable owner counts as being claimed:
-/// a start between its `mkdir` and its owner write. Past it, nobody is writing
-/// and the claim is a run that died in that window.
-pub const CLAIM_GRACE: Duration = Duration::from_secs(5);
+/// How long a lock directory with no readable owner counts as being claimed: a start between
+/// its `mkdir` and its owner write; past it, a run that died in that window. The house default
+/// (goh `gpu_lock.py` `CLAIM_GRACE`): a shorter one broke claims the house waits on.
+pub const CLAIM_GRACE: Duration = Duration::from_secs(10);
+/// The env name both house halves read the claim grace from, in seconds.
+pub const CLAIM_GRACE_ENV: &str = "GPU_LOCK_CLAIM_GRACE";
+/// The grace in force: [`CLAIM_GRACE_ENV`] as seconds, else [`CLAIM_GRACE`] (house `_env_seconds`).
+#[must_use]
+pub fn claim_grace() -> Duration {
+    std::env::var(CLAIM_GRACE_ENV)
+        .ok()
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+        .unwrap_or(CLAIM_GRACE)
+}
 
 /// The lock's states, read from the directory and its owner file. This is the
 /// one place they are named: the GPU lock and the night lock (`select::once`)
@@ -178,7 +189,7 @@ pub const CLAIM_GRACE: Duration = Duration::from_secs(5);
 pub enum LockState {
     /// No directory.
     Free,
-    /// A directory younger than [`CLAIM_GRACE`] whose owner is not written yet.
+    /// A directory younger than [`claim_grace`] whose owner is not written yet.
     Claiming,
     /// A live owner, active within the idle limit.
     Held { label: String },
@@ -208,7 +219,7 @@ pub fn classify(dir: &Path, max_idle: Option<Duration>) -> LockState {
         .ok()
         .and_then(|t| SystemTime::now().duration_since(t).ok());
     match read_owner(dir) {
-        None if age.is_some_and(|a| a < CLAIM_GRACE) => LockState::Claiming,
+        None if age.is_some_and(|a| a < claim_grace()) => LockState::Claiming,
         Some(owner) if is_owner_alive(dir) => {
             if max_idle.is_some_and(|max| is_expired(dir, max)) {
                 LockState::Wedged
