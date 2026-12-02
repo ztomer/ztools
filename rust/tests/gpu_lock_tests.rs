@@ -71,13 +71,17 @@ fn start_time_of_impossible_pid_is_empty_not_a_panic() {
 // --- read_owner --------------------------------------------------------------
 
 #[test]
-fn read_owner_rejects_missing_short_and_blank_records() {
+fn read_owner_rejects_missing_and_blank_records_and_pads_short_ones() {
     let tmp = TempDir::new().unwrap();
     // No owner file at all.
     assert_eq!(read_owner(tmp.path()), None);
-    // Fewer than three lines.
+    // Fewer than three lines: padded with blanks, as the house reader does
+    // (ZTOOLS.GPULOCKOWNERPARITY); the pid alone names the owner.
     std::fs::write(tmp.path().join("owner"), "123\n").unwrap();
-    assert_eq!(read_owner(tmp.path()), None);
+    assert_eq!(
+        read_owner(tmp.path()),
+        Some(("123".into(), String::new(), String::new()))
+    );
     // Blank pid line is not an owner.
     std::fs::write(tmp.path().join("owner"), "\nx\ny\n").unwrap();
     assert_eq!(read_owner(tmp.path()), None);

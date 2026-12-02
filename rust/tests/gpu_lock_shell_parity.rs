@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use ztools::eval::gpu_lock::{
     CLAIM_GRACE_ENV, DEFAULT_LOCK_DIR, DIR_ENV, GpuLockGuard, LockState, classify, foreign_holder,
-    is_owner_alive, read_owner, start_time,
+    is_owner_alive, is_owner_alive_by, read_owner, start_time,
 };
 use ztools::test_env::TestEnv;
 
@@ -257,6 +257,16 @@ fn rust_classifies_every_lock_state_as_the_house_does() {
             Box::new(move |d| plant(d, live, "Thu Jan 1 00:00:00 1970")),
         ),
         (
+            // ZTOOLS.GPULOCKOWNERPARITY: the house pads a record short of three lines
+            // with blanks, so a pid alone names its owner (no start time to check).
+            "short owner file",
+            "held",
+            Box::new(move |d| {
+                std::fs::create_dir_all(d).unwrap();
+                std::fs::write(d.join("owner"), format!("{live}\n")).unwrap();
+            }),
+        ),
+        (
             "young claim",
             "claiming",
             Box::new(|d| claim_aged(d, Duration::ZERO)),
@@ -326,4 +336,72 @@ fn rust_reads_the_claim_grace_override_as_the_house_does() {
         "claiming",
         "ztools ignored GPU_LOCK_CLAIM_GRACE"
     );
+}
+
+/// The house's liveness verdict on the owner at `dir` when `ps` reports `live_start` for
+/// every pid: its own `_owner_alive`, with only its `start_time` replaced.
+fn house_alive_given(goh: &Path, dir: &Path, live_start: &str) -> bool {
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            "import importlib.util, sys\n\
+             spec = importlib.util.spec_from_file_location('house_gpu_lock', sys.argv[1])\n\
+             mod = importlib.util.module_from_spec(spec)\n\
+             spec.loader.exec_module(mod)\n\
+             mod.start_time = lambda pid: sys.argv[2]\n\
+             print(mod._owner_alive())",
+        ])
+        .arg(goh.join("lib/gpu_lock/gpu_lock.py"))
+        .arg(live_start)
+        .env(DIR_ENV, dir)
+        .output()
+        .expect("python3 runs");
+    assert!(out.status.success(), "house liveness failed: {out:?}");
+    match String::from_utf8_lossy(&out.stdout).trim() {
+        "True" => true,
+        "False" => false,
+        other => panic!("house liveness printed {other:?}"),
+    }
+}
+
+/// ZTOOLS.GPULOCKOWNERPARITY: a live pid whose `ps` gives no start time cannot be told
+/// from a recycled one, and the house calls it dead; a Rust client calling it alive would
+/// wait on a lock the house reclaims. The rest of the table pins the recycled-pid rule.
+#[test]
+#[serial_test::serial]
+fn rust_reads_an_owner_without_a_start_time_as_the_house_does() {
+    let Some(goh) = goh_dir() else {
+        eprintln!("SKIP: gates_of_heck not checked out; house liveness unavailable");
+        return;
+    };
+    // This process is the live owner: kill(pid, 0) succeeds on both sides.
+    let live = std::process::id();
+    let real = start_time(live);
+    let td = tempfile::tempdir().unwrap();
+    let dir = td.path().join("gpu.lock");
+    std::fs::create_dir_all(&dir).unwrap();
+    // (recorded start, what ps reports now, the house's verdict)
+    let cases = [
+        ("no start time from ps", real.as_str(), "", false),
+        ("matching start time", real.as_str(), real.as_str(), true),
+        (
+            "recycled pid",
+            "Thu Jan 1 00:00:00 1970",
+            real.as_str(),
+            false,
+        ),
+        ("nothing recorded", "", "", true),
+        ("blank recorded", "   ", real.as_str(), true),
+    ];
+    for (name, recorded, now, want) in cases {
+        plant(&dir, live, recorded);
+        let house = house_alive_given(&goh, &dir, now);
+        assert_eq!(house, want, "{name}: the house liveness moved; re-read it");
+        let now = now.to_owned();
+        let rust = is_owner_alive_by(&dir, move |_| now);
+        assert_eq!(
+            rust, house,
+            "{name}: ztools says {rust}, the house says {house}"
+        );
+    }
 }
