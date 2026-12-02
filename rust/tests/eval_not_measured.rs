@@ -105,7 +105,7 @@ fn stub_answering(body: &'static str) -> u16 {
 /// eval conf dir with the shipped roster copied in, and a place for the GPU lock.
 ///
 /// The roster files are COPIES, for the reason `tests/drain_signal.rs` gives.
-fn sandbox_with_roster(name: &str) -> std::path::PathBuf {
+fn sandbox_with_roster(name: &str) -> Sandbox {
     let home = fresh(name);
     let conf = home.join("conf");
     fs::create_dir_all(&conf).unwrap();

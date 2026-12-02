@@ -71,7 +71,7 @@ fn serve_osaurus(home: &Path) -> u16 {
 }
 
 /// A home holding the stub, the fixture models and the seeded cache.
-fn sandbox(name: &str, pinned: &str) -> std::path::PathBuf {
+fn sandbox(name: &str, pinned: &str) -> Sandbox {
     let home = fresh(name);
     for id in [RAPTOR, CRACK] {
         let dir = home.join("MLXModels").join(id);

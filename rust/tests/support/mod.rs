@@ -113,22 +113,59 @@ pub fn assert_built_from_disk(file: &str, compiled: &str) {
     ztools::test_support::assert_built_from_disk(file, compiled);
 }
 
-/// A private `HOME` for one test, named so two tests cannot collide.
+/// A private `HOME` for one test, named so two tests cannot collide, removed
+/// when the test is done with it.
 ///
 /// The name is qualified by this process's pid because each integration-test
 /// file is its own binary, and a pid alone would not separate two suites run
 /// back to back against the same directory.
 ///
+/// The guard is the cleanup (ZT.CLITMPLEAK): dropping it removes the tree, and
+/// a drop runs on every exit a test has, a failed assertion unwinding included.
+/// This returned a bare `PathBuf` once, and one full gate run left 44
+/// `ztools-cli-*` trees in `$TMPDIR`. Pinned by `tests/sandbox_cleanup.rs`.
+///
 /// # Panics
 ///
 /// If the sandbox directory cannot be created.
 #[must_use]
-pub fn fresh(name: &str) -> PathBuf {
+pub fn fresh(name: &str) -> Sandbox {
     let mut d = std::env::temp_dir();
     d.push(format!("ztools-cli-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
-    d
+    Sandbox(d)
+}
+
+/// A sandbox directory that removes itself when dropped. It reads as the
+/// `Path` it holds, so `home.join(..)`, `&home` where a `&Path` is wanted, and
+/// `.env("HOME", &home)` all work on it unchanged.
+#[derive(Debug)]
+pub struct Sandbox(PathBuf);
+
+impl std::ops::Deref for Sandbox {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Sandbox {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for Sandbox {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.0.as_os_str()
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// The GPU lock path a sandboxed binary is pointed at (`ZTOOLS_GPU_LOCK_DIR`):

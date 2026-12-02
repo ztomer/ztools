@@ -72,7 +72,7 @@ impl Drop for RestoreSeed {
     }
 }
 
-fn sandbox(name: &str, fake: &FakeOsaurus) -> PathBuf {
+fn sandbox(name: &str, fake: &FakeOsaurus) -> Sandbox {
     assert_built_from_disk(file!(), include_str!("eval_tree_untouched.rs"));
     let home = fresh(name);
     fake.watching_lock(&unclaimed_gpu_lock(&home));

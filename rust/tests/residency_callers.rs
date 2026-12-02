@@ -34,7 +34,7 @@ fn gpu_lock(home: &Path) -> std::path::PathBuf {
     unclaimed_gpu_lock(home)
 }
 
-fn sandbox(name: &str, fake: &FakeOsaurus) -> std::path::PathBuf {
+fn sandbox(name: &str, fake: &FakeOsaurus) -> Sandbox {
     // A stale build of this file is the one way the fake and the binary have
     // disagreed about the lock (ZT.RESIDFLAKE): refuse it by name.
     assert_built_from_disk(file!(), include_str!("residency_callers.rs"));

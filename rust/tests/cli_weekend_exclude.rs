@@ -97,8 +97,6 @@ fn exclude_repeat_undo_and_refuse_through_the_binary() {
         "{json}"
     );
     assert!(json["reason"].as_str().unwrap().contains("Row 3"));
-
-    let _ = fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -118,5 +116,4 @@ fn a_missing_config_file_fails_with_status_1() {
         (Some("failed"), 1),
         "{json}"
     );
-    let _ = fs::remove_dir_all(&home);
 }

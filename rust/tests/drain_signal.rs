@@ -210,7 +210,7 @@ fn blocking_stub() -> Stub {
 /// image fixtures, so a hand-written stub would make this file measure a program
 /// that does not exist; copying means a change to the shipped roster reaches here
 /// instead of drifting past it.
-fn sandbox(name: &str) -> (PathBuf, PathBuf) {
+fn sandbox(name: &str) -> (Sandbox, PathBuf) {
     let home = support::fresh(name);
     let conf = home.join("conf");
     fs::create_dir_all(&conf).unwrap();
