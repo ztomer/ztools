@@ -221,8 +221,7 @@ fn sandbox(name: &str) -> (PathBuf, PathBuf) {
         fs::copy(checkout.join("conf").join(file), conf.join(file))
             .unwrap_or_else(|e| panic!("copy the shipped {file} into the sandbox: {e}"));
     }
-    let gpu = home.join("gpu-lock");
-    fs::create_dir_all(&gpu).unwrap();
+    let gpu = support::unclaimed_gpu_lock(&home);
     (home, gpu)
 }
 

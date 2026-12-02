@@ -31,7 +31,7 @@ const ANSWER: &str =
 /// The GPU lock directory the spawned binary holds and the fake watches: ONE
 /// derivation, so the two cannot name different directories.
 fn gpu_lock(home: &Path) -> std::path::PathBuf {
-    home.join("gpu-lock")
+    unclaimed_gpu_lock(home)
 }
 
 fn sandbox(name: &str, fake: &FakeOsaurus) -> std::path::PathBuf {
@@ -68,7 +68,6 @@ const MEMINFO_ROOMY: &str = "MemTotal: 67108864 kB\nMemFree: 60000000 kB\nMemAva
 
 fn run(home: &Path, args: &[&str]) -> Output {
     let gpu = gpu_lock(home);
-    fs::create_dir_all(&gpu).unwrap();
     let meminfo = home.join("meminfo");
     fs::write(&meminfo, MEMINFO_ROOMY).unwrap();
     std::process::Command::new(bin())
@@ -263,4 +262,64 @@ fn the_hebrew_calibration_records_its_pairs_and_fails_a_judge_that_merges_neighb
         assert!(stdout.contains(traps), "{stdout}");
         assert_loaded_then_released(&fake, "raptor-v0.5-8b-a1b-jang_6m", &out);
     }
+}
+
+/// The helper hands out a lock path whose parent exists and which is itself
+/// absent, and refuses one a fixture has already claimed (ZTOOLS.GPULOCKTESTDIR).
+#[test]
+fn the_gpu_lock_a_fixture_hands_out_is_unclaimed() {
+    let home = fresh("unclaimed-gpu-lock");
+    let lock = unclaimed_gpu_lock(&home);
+    assert!(lock.parent().unwrap().is_dir(), "the sandbox parent exists");
+    assert!(!lock.exists(), "the lock itself is never created");
+    fs::create_dir(&lock).unwrap();
+    let claimed = std::panic::catch_unwind(|| unclaimed_gpu_lock(&home));
+    assert!(
+        claimed.is_err(),
+        "a claimed lock is refused, not handed out"
+    );
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// No integration test creates the GPU lock it points a binary at: every file
+/// that sets `ZTOOLS_GPU_LOCK_DIR` on a child takes the path from
+/// `unclaimed_gpu_lock`, and none derives or creates it by hand
+/// (ZTOOLS.GPULOCKTESTDIR: four fixtures did, and every run they spawned waited
+/// out a claim "still being written" and refused).
+#[test]
+fn no_test_creates_the_gpu_lock_it_points_a_binary_at() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let sets_env = concat!(".env(\"ZTOOLS_GPU_LOCK", "_DIR\"");
+    let hand_path = concat!("\"gpu", "-lock\"");
+    let mut offenders = Vec::new();
+    let mut checked = 0;
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if text.contains(hand_path) {
+            offenders.push(format!("{name}: derives the lock path by hand"));
+        }
+        if text.contains(sets_env) {
+            checked += 1;
+            if !text.contains("unclaimed_gpu_lock(") {
+                offenders.push(format!(
+                    "{name}: sets the lock env without unclaimed_gpu_lock"
+                ));
+            }
+            if text.contains(concat!("create_dir_all(", "&gpu"))
+                || text.contains(concat!("create_dir_all(", "gpu"))
+            {
+                offenders.push(format!("{name}: creates the lock it hands the binary"));
+            }
+        }
+    }
+    assert!(
+        checked >= 4,
+        "the scan saw {checked} lock-setting files, not the 4 known"
+    );
+    assert!(offenders.is_empty(), "{offenders:#?}");
 }

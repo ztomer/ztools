@@ -131,6 +131,29 @@ pub fn fresh(name: &str) -> PathBuf {
     d
 }
 
+/// The GPU lock path a sandboxed binary is pointed at (`ZTOOLS_GPU_LOCK_DIR`):
+/// `<home>/gpu-lock`, UNCLAIMED. The lock directory IS the claim (`gpu_lock.rs`
+/// takes it with `fs::create_dir`), and an owner-less young lock directory is a
+/// claim still being written, which no run may take (ZTOOLS.GPULOCKCLASSIFY). A
+/// fixture that created this path handed the binary a lock it then waited on and
+/// refused (ZTOOLS.GPULOCKTESTDIR): this creates the sandbox parent, never the
+/// lock, and is the one place a test may derive the path.
+///
+/// # Panics
+///
+/// If `home` cannot be created, or the lock is already claimed there.
+#[must_use]
+pub fn unclaimed_gpu_lock(home: &Path) -> PathBuf {
+    fs::create_dir_all(home).unwrap();
+    let lock = home.join("gpu-lock");
+    assert!(
+        !lock.exists(),
+        "{} is already claimed: a fixture must never create the GPU lock",
+        lock.display()
+    );
+    lock
+}
+
 /// The binary, with `HOME` inside the sandbox and the sandbox `--config`.
 #[must_use]
 pub fn ztool(home: &Path) -> Command {

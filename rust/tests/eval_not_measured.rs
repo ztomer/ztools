@@ -120,8 +120,7 @@ fn sandbox_with_roster(name: &str) -> std::path::PathBuf {
 }
 
 fn run_eval_cmd(home: &Path, args: &[&str]) -> Command {
-    let gpu = home.join("gpu-lock");
-    fs::create_dir_all(&gpu).unwrap();
+    let gpu = unclaimed_gpu_lock(home);
     let mut cmd = Command::new(bin());
     cmd.env("HOME", home)
         .env("ZTOOLS_GPU_LOCK_DIR", &gpu)

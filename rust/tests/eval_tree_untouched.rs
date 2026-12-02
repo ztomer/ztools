@@ -75,7 +75,7 @@ impl Drop for RestoreSeed {
 fn sandbox(name: &str, fake: &FakeOsaurus) -> PathBuf {
     assert_built_from_disk(file!(), include_str!("eval_tree_untouched.rs"));
     let home = fresh(name);
-    fake.watching_lock(&home.join("gpu-lock"));
+    fake.watching_lock(&unclaimed_gpu_lock(&home));
     let conf = home.join("conf");
     fs::create_dir_all(&conf).unwrap();
     for file in ["eval_inputs.toml", "eval_vision.toml"] {
@@ -91,7 +91,6 @@ fn sandbox(name: &str, fake: &FakeOsaurus) -> PathBuf {
         ),
     );
     fs::write(home.join("meminfo"), MEMINFO_ROOMY).unwrap();
-    fs::create_dir_all(home.join("gpu-lock")).unwrap();
     home
 }
 
@@ -100,7 +99,7 @@ fn run(home: &Path, args: &[&str]) -> Output {
     Command::new(bin())
         .env("HOME", home)
         .env("ZTOOLS_MEMINFO", home.join("meminfo"))
-        .env("ZTOOLS_GPU_LOCK_DIR", home.join("gpu-lock"))
+        .env("ZTOOLS_GPU_LOCK_DIR", unclaimed_gpu_lock(home))
         .env_remove("EVAL_SIGNALS_DIR")
         .env_remove("ZTOOLS_CONF_DIR")
         .env_remove("XDG_STATE_HOME")
