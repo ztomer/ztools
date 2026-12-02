@@ -28,6 +28,9 @@ pub(super) struct Fake {
     pub(super) ruled: Vec<String>,
     pub(super) unrecordable: bool,
     pub(super) wedged: bool,
+    /// What `osaurus bench` reads; `None` refuses.
+    pub(super) decode: Option<f64>,
+    pub(super) benched: Vec<String>,
 }
 
 fn current() -> TaskIdentities {
@@ -77,6 +80,11 @@ impl Night for Fake {
             });
         }
         Ok(())
+    }
+    fn bench(&mut self, model: &str) -> Result<f64, String> {
+        self.benched.push(model.to_string());
+        self.decode
+            .ok_or_else(|| "/health did not answer".to_string())
     }
     fn history(&self) -> BTreeMap<String, Vec<HistoryEntry>> {
         self.rows.clone()
@@ -129,6 +137,7 @@ pub(super) fn fake(cand_score: i64, free_gib: u64) -> Fake {
         .into_iter()
         .collect(),
         clock: 1000.0,
+        decode: Some(50.0),
         ..Fake::default()
     }
 }
@@ -181,6 +190,67 @@ fn a_winner_is_proposed_and_kept() {
     assert!(line.contains("think -> cand-1b-4bit proposed"), "{line}");
 }
 
+/// LM.MEASUREINERT: the think speed floor reads a real `osaurus bench`, taken
+/// only for a candidate the rest of the rule would switch to.
+#[test]
+fn a_think_winner_that_decodes_under_the_floor_is_kept() {
+    let mut f = fake(84, 186);
+    f.decode = Some(7.9);
+    let out = run(&mut f, &Rule::DESIGN);
+    assert_eq!(f.benched, vec!["cand-1b-4bit".to_string()]);
+    let line = findings_line("2026-11-13", &out);
+    assert!(
+        line.contains("think kept inc") && line.contains("decode 7.9 tok/s < 8.0"),
+        "{line}"
+    );
+    assert_eq!(f.deleted, vec![CAND.to_string()]);
+}
+
+#[test]
+fn a_rejected_candidate_is_never_benched() {
+    let mut f = fake(82, 186);
+    let _ = run(&mut f, &Rule::DESIGN);
+    assert!(f.benched.is_empty(), "{:?}", f.benched);
+}
+
+#[test]
+fn an_unmeasured_decode_fails_the_night_and_keeps_the_candidate_staged() {
+    let mut f = fake(84, 186);
+    f.decode = None;
+    let out = run(&mut f, &Rule::DESIGN);
+    assert!(
+        matches!(&out, Outcome::Failed(w) if w.contains("bench cand-1b-4bit") && w.contains("/health")),
+        "an unmeasured floor must not pass: {out:?}"
+    );
+    assert_eq!(f.deleted, Vec::<String>::new());
+}
+
+/// `osaurus bench --json` read at 8k wherever the row sits; a row that is
+/// absent, or a rate that is not a finite positive number, is an error.
+#[test]
+fn the_bench_decode_rate_is_read_at_8k_or_refused() {
+    use super::live::decode_tps_at;
+    use serde_json::json;
+    let doc = json!({"model": "m", "results": [
+        {"target_prompt_tokens": 1024, "actual_prompt_tokens": 787, "decode_tps": 68.0},
+        {"target_prompt_tokens": 8192, "actual_prompt_tokens": 6063, "decode_tps": 58.4},
+    ]});
+    assert_eq!(decode_tps_at(&doc, 8192), Ok(58.4));
+    assert_eq!(
+        decode_tps_at(&json!([{"prompt_tokens": 8192, "decode_tps": 11.4}]), 8192),
+        Ok(11.4)
+    );
+    assert!(
+        decode_tps_at(&doc, 4096)
+            .unwrap_err()
+            .contains("no decode_tps row")
+    );
+    for bad in [json!(0.0), json!(-1.0), json!("fast"), json!(null)] {
+        let d = json!([{"target_prompt_tokens": 8192, "decode_tps": bad}]);
+        assert!(decode_tps_at(&d, 8192).is_err(), "{d}");
+    }
+}
+
 #[test]
 fn a_staged_candidate_is_evaluated_before_any_new_download() {
     let mut f = fake(82, 186);
@@ -224,6 +294,7 @@ pub(super) fn live(dir: &std::path::Path) -> LiveNight {
         state_dir: dir.join("state"),
         exe: "/nonexistent".into(),
         osaurus_version: None,
+        osaurus: "/nonexistent".into(),
     }
 }
 

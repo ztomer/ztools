@@ -90,6 +90,7 @@ pub fn night(
         state_dir: state_dir.clone(),
         exe: std::env::current_exe()?,
         osaurus_version: crate::ztools::scout::local::osaurus_version(),
+        osaurus: std::path::PathBuf::from("osaurus"),
     };
     finish_night(&mut live, &state_dir)
 }
@@ -200,6 +201,7 @@ pub fn bar(config: &ZtoolsConfig, repo: &str, why: &str) -> Result<()> {
         state_dir,
         exe: std::env::current_exe()?,
         osaurus_version: crate::ztools::scout::local::osaurus_version(),
+        osaurus: std::path::PathBuf::from("osaurus"),
     };
     println!("✓ {}", bar_with(&mut live, repo, why)?);
     Ok(())

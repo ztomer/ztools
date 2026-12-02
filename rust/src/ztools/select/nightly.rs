@@ -4,7 +4,8 @@
 //! scout for one and stage it if the download leaves the disk floor (else record
 //! `no room`); run the candidate and each incumbent it would replace through the
 //! slot's tasks and the refusal probe, 3 repeats each; decide every slot by the
-//! rule; delete a rejected candidate that night (only a directory its own ledger
+//! rule, reading `osaurus bench` for a think candidate it would switch to (the
+//! decode floor); delete a rejected candidate that night (only a directory its own ledger
 //! names); and write one findings line. It never switches a slot: the automatic
 //! mode is phase 5 and the owner's to turn on.
 
@@ -69,6 +70,12 @@ pub trait Night {
     /// # Errors
     /// When the eval could not run.
     fn eval(&mut self, model: &str, tasks: &[String]) -> Result<(), String>;
+    /// `model`'s decode rate at an 8k prompt, tokens a second (`osaurus
+    /// bench`, under the GPU lock): the think slot's speed floor.
+    ///
+    /// # Errors
+    /// Why it was not measured.
+    fn bench(&mut self, model: &str) -> Result<f64, String>;
     fn history(&self) -> BTreeMap<String, Vec<HistoryEntry>>;
     fn current(&self) -> TaskIdentities;
     fn slots(&self) -> BTreeMap<String, String>;
@@ -237,11 +244,26 @@ fn evaluate(night: &mut dyn Night, staged: &Staged, rule: &Rule, since: f64) -> 
         let Some(i) = nightly_measure(inc, rows(inc), &current, slot, since) else {
             return Outcome::Failed(format!("{slot}: {inc} has no rows from tonight"));
         };
-        let cands: Vec<_> =
+        let mut cands: Vec<_> =
             nightly_measure(&staged.model, rows(&staged.model), &current, slot, since)
                 .into_iter()
                 .collect();
-        decisions.push(decide(slot, &i, &cands, rule));
+        let mut d = decide(slot, &i, &cands, rule);
+        // The think floor reads `osaurus bench`, taken only for a candidate
+        // the rest of the rule would switch to: it can only turn a switch
+        // into a keep. Unmeasured fails the night, never passes the floor.
+        if slot == "think" && d.switched() {
+            match night.bench(&staged.model) {
+                Ok(tps) => {
+                    for c in &mut cands {
+                        c.decode_tps = Some(tps);
+                    }
+                    d = decide(slot, &i, &cands, rule);
+                }
+                Err(why) => return Outcome::Failed(format!("bench {}: {why}", staged.model)),
+            }
+        }
+        decisions.push(d);
     }
     Outcome::Decided {
         candidate: staged.model.clone(),

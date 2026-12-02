@@ -17,6 +17,7 @@ fn live(dir: &std::path::Path) -> LiveNight {
         state_dir: dir.join("state"),
         exe: "/nonexistent".into(),
         osaurus_version: None,
+        osaurus: "/nonexistent".into(),
     }
 }
 

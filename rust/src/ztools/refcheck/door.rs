@@ -113,7 +113,29 @@ fn require_healthy(base: &str) -> Result<()> {
 ///
 /// When `/health` does not answer (the CLI is not run), or the program cannot be run.
 pub fn run(base: &str, program: &Path, args: &[&str], file: Option<&Path>) -> Result<CmdOut> {
-    under_lock("ztools models refcheck: osaurus CLI", || {
+    run_as(
+        "ztools models refcheck: osaurus CLI",
+        base,
+        program,
+        args,
+        file,
+    )
+}
+
+/// [`run`], its GPU lock claim labelled `label` (the caller, as the lock's
+/// holder line names it).
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_as(
+    label: &str,
+    base: &str,
+    program: &Path,
+    args: &[&str],
+    file: Option<&Path>,
+) -> Result<CmdOut> {
+    under_lock(label, || {
         require_healthy(base)?;
         run_now(program, args, file)
     })

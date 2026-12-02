@@ -19,7 +19,7 @@
 //! plan` and `apply` have no HTTP form and run the CLI only through [`door`],
 //! which first checks `/health`.
 
-mod door;
+pub(crate) mod door;
 mod follow;
 mod live;
 mod plan;

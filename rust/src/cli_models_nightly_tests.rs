@@ -61,6 +61,7 @@ fn a_night_whose_scout_reaches_nothing_writes_its_findings_line() {
         state_dir: state.clone(),
         exe: "/nonexistent".into(),
         osaurus_version: None,
+        osaurus: "/nonexistent".into(),
     };
     let _ = finish_night(&mut live, &state);
     let _ = finish_night(&mut live, &state);
@@ -81,6 +82,7 @@ fn decided_night(dir: &std::path::Path) -> (crate::ztools::select::live::LiveNig
         state_dir: dir.join(".local/state/ztools/models"),
         exe: "/nonexistent".into(),
         osaurus_version: None,
+        osaurus: "/nonexistent".into(),
     };
     live.write_ledger(&Staged {
         repo: "org/Cand".into(),

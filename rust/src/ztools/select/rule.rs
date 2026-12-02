@@ -6,8 +6,8 @@
 //! 2. `score_C >= score_I + max(3.0, 2*sd)`, or the cracked band applies: C is
 //!    refusal-free (at most 2% refusals), I is not, and `score_C >= score_I - 2.0`.
 //! 3. A second measure agrees: the grader score (the slot score) leads by at
-//!    least the stated noise margin `max(3.0, 2*sd)`, or speed at least I's,
-//!    or an outside nomination plus Hebrew at least I's. Disagreement keeps.
+//!    least the stated noise margin `max(3.0, 2*sd)`, or speed at least I's.
+//!    Disagreement keeps.
 //!    The grader score is the owner's ruling of
 //!    2026-11-17 ("2. c", LM.RULEGAPS part 1): a slower model may win a slot
 //!    when it clearly scores higher; before it, speed was the only second
@@ -16,7 +16,10 @@
 //!    still needs one of the others. A blind pairwise grader preference was
 //!    once a clause here too; nothing ever measured it, so it was removed
 //!    (LM.GRADERINERT) and `rule_tests` fails on any Measure field the rule
-//!    reads that no producer fills.
+//!    reads that no producer fills. So was "an outside nomination plus Hebrew
+//!    at least I's" (LM.MEASUREINERT): every nightly candidate is the scout's
+//!    nomination, so the flag could only ever be a constant, and with it the
+//!    clause would have promoted on a Hebrew TIE.
 //!
 //! Ties keep the incumbent. Everything here is a pure function of [`Measure`]s,
 //! so the same rule decides the nightly and the replay of `eval_history.json`.
@@ -87,12 +90,9 @@ pub struct Measure {
     pub seconds: Option<f64>,
     /// The slowest slot task, wall seconds.
     pub max_seconds: Option<f64>,
-    /// Decode tokens a second at 8k, from `osaurus bench`.
+    /// Decode tokens a second at 8k, from `osaurus bench`: the nightly reads
+    /// it for a think candidate the rest of the rule would switch to.
     pub decode_tps: Option<f64>,
-    /// An outside source nominated it.
-    pub nominated: bool,
-    /// The Hebrew tasks' mean.
-    pub hebrew: Option<f64>,
 }
 
 impl Measure {
@@ -146,7 +146,7 @@ pub fn gate_failures(slot: &str, c: &Measure, i: &Measure, rule: &Rule) -> Vec<S
     }
     if slot == "think"
         && let Some(t) = c.decode_tps
-        && t < rule.think_min_tps
+        && (!t.is_finite() || t < rule.think_min_tps)
     {
         out.push(format!("decode {t:.1} tok/s < {:.1}", rule.think_min_tps));
     }
@@ -165,12 +165,6 @@ pub fn second_measure(c: &Measure, i: &Measure, rule: &Rule) -> Option<String> {
         && sc <= si
     {
         return Some(format!("speed {sc:.1}s <= {si:.1}s a task"));
-    }
-    if c.nominated
-        && let (Some(hc), Some(hi)) = (c.hebrew, i.hebrew)
-        && hc >= hi
-    {
-        return Some(format!("nominated, Hebrew {hc:.1} >= {hi:.1}"));
     }
     None
 }

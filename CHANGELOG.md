@@ -12,6 +12,8 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 ## Unreleased
 
 ### Fixed
+- **The think slot's decode floor reads a real `osaurus bench` (LM.MEASUREINERT).** The rule gated a think candidate under 8 tok/s at an 8k prompt, but nothing ever measured the rate, so the gate never fired. The nightly now runs `osaurus bench` (8192 prompt tokens, 3 runs, through the health-checked door under the GPU lock) for a think candidate the rest of the rule would switch to, and decides again with the rate. A bench that cannot be read fails the night and keeps the candidate staged; it never passes the floor. A NaN rate is gated too.
+- **The "outside nomination plus Hebrew" second measure is removed (LM.MEASUREINERT).** Nothing filled either field, so the clause never applied. Every nightly candidate is the scout's nomination, so the flag could only have been a constant, and the clause would then have promoted a candidate on a Hebrew tie.
 - **Hidden state machines made explicit (HS.ZTOOLS).** The GPU lock now waits for a claim whose owner is still being written. It used to take that claim, which put two runs on the GPU. The GPU lock and the night lock share one classifier (`gpu_lock::LockState`).
 - A torn `eval_history.json` or `eval_signals.json` is renamed to `*.torn` before the next write (`state_file::set_aside_torn`). It used to be read as empty and then overwritten with one run's data.
 - While `unloadable.json`, `rejected.json` or the switch ledger cannot be read, every candidate is barred, and the unreadable store is not overwritten. It used to be read as "no verdicts", which lifted every bar.

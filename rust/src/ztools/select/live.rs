@@ -28,6 +28,47 @@ pub struct LiveNight {
     /// The installed Osaurus version: a candidate recorded unloadable on it
     /// is not loaded again until it changes.
     pub osaurus_version: Option<String>,
+    /// The `osaurus` CLI, run only through the health-checked door
+    /// ([`crate::ztools::refcheck::door`]) for `osaurus bench`.
+    pub osaurus: PathBuf,
+}
+
+/// The prompt size the think floor is read at (LM.DESIGN D4: decode at 8k).
+pub const BENCH_PROMPT_TOKENS: u64 = 8192;
+
+/// The decode rate `osaurus bench --json` recorded at `prompt_tokens`: the
+/// first object anywhere in `doc` that names that prompt size (as
+/// `target_prompt_tokens` or `prompt_tokens`) and carries `decode_tps`.
+///
+/// # Errors
+/// When no such row is in `doc`, or its rate is not a finite positive number:
+/// an unread floor must never read as a pass.
+pub fn decode_tps_at(doc: &serde_json::Value, prompt_tokens: u64) -> Result<f64, String> {
+    use serde_json::Value;
+    fn find(v: &Value, want: u64) -> Option<&Value> {
+        match v {
+            Value::Object(o) => {
+                let size = o
+                    .get("target_prompt_tokens")
+                    .or_else(|| o.get("prompt_tokens"))
+                    .and_then(Value::as_u64);
+                if size == Some(want)
+                    && let Some(d) = o.get("decode_tps")
+                {
+                    return Some(d);
+                }
+                o.values().find_map(|c| find(c, want))
+            }
+            Value::Array(a) => a.iter().find_map(|c| find(c, want)),
+            _ => None,
+        }
+    }
+    let d = find(doc, prompt_tokens)
+        .ok_or_else(|| format!("no decode_tps row at {prompt_tokens} prompt tokens"))?;
+    match d.as_f64() {
+        Some(t) if t.is_finite() && t > 0.0 => Ok(t),
+        _ => Err(format!("decode_tps at {prompt_tokens} reads {d}")),
+    }
 }
 
 impl LiveNight {
@@ -271,6 +312,44 @@ impl Night for LiveNight {
         } else {
             Err(format!("model-eval exited {status}: {last}"))
         }
+    }
+
+    fn bench(&mut self, model: &str) -> Result<f64, String> {
+        let file = tempfile::Builder::new()
+            .prefix("ztools-bench-")
+            .suffix(".json")
+            .tempfile()
+            .map_err(|e| e.to_string())?;
+        let tokens = BENCH_PROMPT_TOKENS.to_string();
+        let out = crate::ztools::refcheck::door::run_as(
+            "ztools models nightly: osaurus bench",
+            &self.osaurus_url,
+            &self.osaurus,
+            &[
+                "bench",
+                "--model",
+                model,
+                "--prompt-tokens",
+                &tokens,
+                "--runs",
+                "3",
+                "--json",
+            ],
+            Some(file.path()),
+        )
+        .map_err(|e| format!("{e:#}"))?;
+        if out.code != 0 {
+            let last = out.text.lines().rev().find(|l| !l.trim().is_empty());
+            return Err(format!(
+                "osaurus bench exited {}: {}",
+                out.code,
+                last.unwrap_or("no output").trim()
+            ));
+        }
+        let text = std::fs::read_to_string(file.path()).map_err(|e| e.to_string())?;
+        let doc: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("bench JSON: {e}"))?;
+        decode_tps_at(&doc, BENCH_PROMPT_TOKENS)
     }
 
     fn history(&self) -> BTreeMap<String, Vec<HistoryEntry>> {

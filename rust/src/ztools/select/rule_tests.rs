@@ -87,6 +87,15 @@ fn refusal_and_speed_floors_gate() {
         ..m("c", 99.0)
     };
     assert_eq!(gate_failures("think", &crawl, &m("i", 1.0), &R).len(), 1);
+    let nan = Measure {
+        decode_tps: Some(f64::NAN),
+        ..m("c", 99.0)
+    };
+    assert_eq!(
+        gate_failures("think", &nan, &m("i", 1.0), &R).len(),
+        1,
+        "a NaN rate is no rate: NaN < 8 is false"
+    );
 }
 
 /// Owner 2026-11-17 "2. c" (LM.RULEGAPS part 1): the grader score with a
@@ -147,24 +156,6 @@ fn a_second_measure_must_agree() {
     assert!(
         j.band && !j.wins && j.why.contains("no second measure"),
         "{j:?}"
-    );
-    let hebrew = Measure {
-        nominated: true,
-        hebrew: Some(84.0),
-        ..slow
-    };
-    let i_he = Measure {
-        hebrew: Some(84.0),
-        ..i.clone()
-    };
-    assert!(
-        second_measure(&hebrew, &i_he, &R)
-            .unwrap()
-            .starts_with("nominated")
-    );
-    assert!(
-        second_measure(&hebrew, &i, &R).is_none(),
-        "Hebrew unmeasured on I"
     );
 }
 
@@ -229,20 +220,7 @@ fn decide_picks_the_refusal_free_winner_inside_the_band() {
 /// no longer a field, fails, so the list only shrinks. A field the rule reads
 /// that no producer fills is an inert clause: it reads as a measure and can
 /// never be one.
-const UNFILLED: &[(&str, &str)] = &[
-    (
-        "decode_tps",
-        "the think speed floor; no producer runs `osaurus bench` yet (LM.MEASUREINERT)",
-    ),
-    (
-        "nominated",
-        "the outside-nomination clause; scout's nominations never reach a Measure (LM.MEASUREINERT)",
-    ),
-    (
-        "hebrew",
-        "the nominated clause's Hebrew mean; no producer computes it (LM.MEASUREINERT)",
-    ),
-];
+const UNFILLED: &[(&str, &str)] = &[];
 
 /// The field names of `pub struct Measure` in `rule.rs`.
 fn measure_fields() -> Vec<String> {
