@@ -15,13 +15,18 @@ use super::CmdOut;
 use crate::ztools::residency::{self, Timing};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// How long `/health` may take before the server counts as not answering.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long one osaurus CLI run may hold the GPU lock before it is killed
+/// (ZT.DOORTIMEOUT): a hung `osaurus bench` held the lock for every other user
+/// until killed by hand. A 3-run bench takes minutes, never this long.
+pub const CLI_CEILING: Duration = Duration::from_mins(20);
 
 fn get(url: &str, timeout: Duration) -> Result<reqwest::blocking::Response> {
     let resp = reqwest::blocking::Client::builder()
@@ -135,25 +140,89 @@ pub fn run_as(
     args: &[&str],
     file: Option<&Path>,
 ) -> Result<CmdOut> {
+    run_as_within(label, base, program, args, file, CLI_CEILING)
+}
+
+/// [`run_as`] with the CLI's ceiling `ceiling` instead of [`CLI_CEILING`].
+///
+/// # Errors
+///
+/// As [`run`], and when the CLI outlives `ceiling`.
+pub fn run_as_within(
+    label: &str,
+    base: &str,
+    program: &Path,
+    args: &[&str],
+    file: Option<&Path>,
+    ceiling: Duration,
+) -> Result<CmdOut> {
     under_lock(label, || {
         require_healthy(base)?;
-        run_now(program, args, file)
+        run_now(program, args, file, ceiling)
     })
 }
 
-fn run_now(program: &Path, args: &[&str], file: Option<&Path>) -> Result<CmdOut> {
+/// Run the CLI, killing it at `ceiling`; the error names the ceiling and the
+/// command, so the caller's lock is released with a reason.
+fn run_now(
+    program: &Path,
+    args: &[&str],
+    file: Option<&Path>,
+    ceiling: Duration,
+) -> Result<CmdOut> {
     let mut cmd = Command::new(program);
     cmd.args(args);
     if let Some(f) = file {
         cmd.arg(f);
     }
-    let out = cmd
-        .output()
+    let line = std::iter::once(program.display().to_string())
+        .chain(args.iter().map(|a| (*a).to_string()))
+        .chain(file.map(|f| f.display().to_string()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .with_context(|| format!("cannot run {}", program.display()))?;
-    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let deadline = Instant::now() + ceiling;
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .with_context(|| format!("waiting for {line}"))?
+        {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            // Kill and reap; the readers end with the pipes and are not joined.
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!(
+                "osaurus CLI timed out after {} s and was killed: {line}",
+                ceiling.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut text = stdout.join().unwrap_or_default();
+    text.push_str(&stderr.join().unwrap_or_default());
     Ok(CmdOut {
-        code: out.status.code().unwrap_or(-1),
+        code: status.code().unwrap_or(-1),
         text,
+    })
+}
+
+/// Read a pipe to its end on its own thread, so a chatty CLI never blocks on a
+/// full pipe while the ceiling is watched.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = pipe {
+            let _ = p.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
     })
 }

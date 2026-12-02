@@ -223,3 +223,39 @@ fn every_request_the_door_makes_is_made_under_the_gpu_lock() {
     assert_eq!(srv.seen.lock().unwrap().len(), 3);
     assert_eq!(*srv.unlocked.lock().unwrap(), Vec::<String>::new());
 }
+
+/// ZT.DOORTIMEOUT: an osaurus CLI that never exits (a hung `osaurus bench`
+/// held the GPU lock for every other user until killed by hand) is killed at
+/// the ceiling, the error names the timeout and the command, and the lock is
+/// free afterwards.
+#[test]
+#[serial]
+fn a_cli_that_never_exits_is_killed_at_the_ceiling_and_the_lock_is_freed() {
+    use std::os::unix::fs::PermissionsExt;
+    let _env = TestEnv::new();
+    let dir = tempfile::tempdir().unwrap();
+    let srv = server("{}", "200 OK");
+    let stub = dir.path().join("osaurus");
+    std::fs::write(&stub, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let started = std::time::Instant::now();
+    let err = door::run_as_within(
+        "test: hung bench",
+        &srv.url,
+        &stub,
+        &["bench", "--model", "m"],
+        None,
+        std::time::Duration::from_secs(1),
+    )
+    .unwrap_err();
+    let took = started.elapsed();
+    let err = format!("{err:#}");
+    assert!(took < std::time::Duration::from_secs(10), "took {took:?}");
+    assert!(err.contains("timed out after 1 s"), "{err}");
+    assert!(
+        err.contains(&stub.display().to_string()) && err.contains("bench --model m"),
+        "{err}"
+    );
+    let lock = crate::ztools::eval::gpu_lock::lock_dir();
+    assert!(!lock.join("owner").exists(), "the GPU lock is still held");
+}
