@@ -224,15 +224,28 @@ pub fn clean_venue_or_event_title(raw_title: &str, region: &RegionLists) -> Opti
 /// took a different branch on a developer box than in CI -- and the coverage
 /// number moved with it.
 ///
-/// Read as TOML, top level only ([`crate::ztools::weekend::exclude::source`],
-/// shared with the one writer so the two cannot pick different files). This
-/// used to be a line scanner, which read a commented-out entry as an
+/// Read as TOML, top level only: the first configured file with a non-empty
+/// top-level `exclude_places`. This used to be a line scanner, which read a commented-out entry as an
 /// exclusion and a list misplaced under a table (C8) as a top-level one -- so
 /// a file TOML and the writer disagree about looked fine here.
 #[must_use]
 pub fn load_exclusions(config: &crate::config::ZtoolsConfig) -> Vec<String> {
-    crate::ztools::weekend::exclude::source(&config.weekend_exclusions_paths)
-        .map_or_else(builtin_exclusions, |(_, list)| list)
+    config
+        .weekend_exclusions_paths
+        .iter()
+        .find_map(|raw| {
+            let path = crate::manifest::expand_tilde(raw);
+            let text = fs::read_to_string(path).ok()?;
+            let value: toml::Value = toml::from_str(&text).ok()?;
+            let list: Vec<String> = value
+                .get("exclude_places")?
+                .as_array()?
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            (!list.is_empty()).then_some(list)
+        })
+        .unwrap_or_else(builtin_exclusions)
 }
 
 /// The list the planner runs on when no configured file has one.

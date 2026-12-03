@@ -51,9 +51,8 @@ pub fn weekend_output_dir() -> PathBuf {
 
 /// Newest `weekend_plan_*.md` in `directory` by modification time.
 ///
-/// Shared by `ztools status` and `ztools weekend exclude`, which validates a
-/// place against the plan the operator is looking at: two readers of "the
-/// newest plan" with two rules would disagree about which plan that is.
+/// The one rule for "the newest plan", so no second reader can disagree
+/// about which plan that is.
 #[must_use]
 pub fn newest_dated_plan(directory: &std::path::Path) -> Option<std::path::PathBuf> {
     let mut plans: Vec<std::path::PathBuf> = std::fs::read_dir(directory)
@@ -173,16 +172,6 @@ pub fn last_updated(path: &Path) -> Result<String> {
 /// As [`print_newest`]: no stored summary, or an unreadable one.
 pub fn twitter_latest(show_time: bool) -> Result<()> {
     print_newest(&twitter_output_dir(), show_time)
-}
-
-/// Read-side entry point for `weekend-plan --fetch-latest` / `--last-updated`;
-/// `WEEKEND_OUTPUT_DIR` overrides the store dir.
-///
-/// # Errors
-///
-/// As [`print_newest`]: no stored summary, or an unreadable one.
-pub fn weekend_latest(show_time: bool) -> Result<()> {
-    print_newest(&weekend_output_dir(), show_time)
 }
 
 /// Resolve the newest stored summary (or its update time) and print it.
@@ -423,9 +412,9 @@ mod tests {
         std::fs::write(twitter.join("2026-11-30.md"), "# summary\n").unwrap();
         assert!(twitter_latest(false).is_ok());
         assert!(twitter_latest(true).is_ok());
-        let weekend = env.path("WEEKEND_OUTPUT_DIR");
-        std::fs::create_dir_all(&weekend).unwrap();
-        let err = weekend_latest(false).unwrap_err();
+        let empty = env.path("TWITTER_OUTPUT_DIR").join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let err = print_newest(&empty, false).unwrap_err();
         assert!(err.to_string().contains("no"), "{err}");
         drop(env);
     }

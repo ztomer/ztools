@@ -200,13 +200,18 @@ chmod +x "$BIN_DIR/ztools"
 # Create symlinks for all subcommands
 for cmd in twitter \
            twitter-summarize \
-           weekend \
-           weekend-plan \
            rename_images \
            image-renamer \
            oeval \
            model-eval; do
     ln -sf ztools "$BIN_DIR/$cmd"
+done
+
+# The weekend planner's aliases went with the planner (ZT.NOWEEKEND); an
+# earlier install left them pointing at this binary, so remove exactly those.
+for stale in weekend weekend-plan; do
+    [ -L "$BIN_DIR/$stale" ] && [ "$(readlink "$BIN_DIR/$stale")" = ztools ] \
+        && rm -f "$BIN_DIR/$stale"
 done
 
 # An earlier install.sh copied bin/ab_test here too. It is a dev harness that

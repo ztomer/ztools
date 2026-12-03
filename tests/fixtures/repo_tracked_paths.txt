@@ -214,8 +214,6 @@ rust/src/ztools/rename/ocr.rs
 rust/src/ztools/rename/vlm.rs
 rust/src/ztools/settings.rs
 rust/src/ztools/settings_tests.rs
-rust/src/ztools/status.rs
-rust/src/ztools/status_tests.rs
 rust/src/ztools/store.rs
 rust/src/ztools/store_corpus.rs
 rust/src/ztools/store_corpus_tests.rs
@@ -319,7 +317,6 @@ rust/tests/reasoning_retry.rs
 rust/tests/routines_manifest.rs
 rust/tests/signals_prefill.rs
 rust/tests/support/child.rs
-rust/tests/support/cli_weather.rs
 rust/tests/support/mod.rs
 rust/tests/test_home_is_sandboxed.rs
 rust/tests/tls_probe.rs

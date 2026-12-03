@@ -4,7 +4,7 @@
 
 **ZTools** is a high-performance, native Rust toolkit designed for local LLM workflows on macOS (Apple Silicon) communicating with a local **Osaurus** server (`http://localhost:1337`) or OpenAI-compatible inference servers.
 
-The project began as Python utilities and is now a single native Rust binary (`ztools`) that dispatches on `argv[0]`; `twitter`, `weekend`, `rename_images`, `oeval` and their long forms are symlinks to it, installed by `install.sh` and the Homebrew formula. `bin/ab_test` is the smoke harness. The Python tree was retired 2026-09-13; nothing on the product path runs an interpreter.
+The project began as Python utilities and is now a single native Rust binary (`ztools`) that dispatches on `argv[0]`; `twitter`, `rename_images`, `oeval` and their long forms are symlinks to it, installed by `install.sh` and the Homebrew formula. `bin/ab_test` is the smoke harness. The Python tree was retired 2026-09-13; nothing on the product path runs an interpreter.
 
 ```
                               ┌──────────────────────────────────┐
@@ -148,6 +148,10 @@ The Twitter summarizer scrapes your authenticated Following timeline, extracts k
 
 ### 2. Weekend Planner (`rust/src/ztools/weekend/`)
 
+> **No longer a command (ZT.NOWEEKEND, owner 2026-11-26).** `weekend-plan`, `weekend exclude`, `status`,
+> the `weekend.keep_days` setting and the routines manifest entry are gone. The library below stays only
+> as the subject of `model-eval`'s weekend rows (the `weekend_model` slot); removing those is its own item.
+
 The weekend planner generates family weekend itineraries tailored for kids, combining live weather forecasts, real-time event web scraping, curated GTA venues, and strict rule enforcement.
 
 ```
@@ -181,7 +185,7 @@ The weekend planner generates family weekend itineraries tailored for kids, comb
 - **Dual-Source Scraping**: Queries Open-Meteo REST API for precise weekend weather and a three-engine search (DuckDuckGo, then Bing, then Brave — each consulted only when the one before walls or empties the query) for local events. Every engine's verdict per query is recorded and the plan says when a bot wall starved it.
 - **4-Phase LLM Pipeline**: Progressively refines raw search text into validated JSON items, falling back to monolithic extraction if any phase stalls.
 - **Enforcement Rules**: Drops unsourced rows (anti-hallucination), reconciles day names with ISO dates, enforces user exclusion lists, and drops rows unfit for the family (`suitability.rs`).
-- **Window**: Friday to Sunday, extended to a statutory Monday from the `[location] province` rule table (`holidays.rs`); the planner and `ztools status` share `plan_window`.
+- **Window**: Friday to Sunday, extended to a statutory Monday from the `[location] province` rule table (`holidays.rs`); `plan_window` is the planner's.
 - **Model**: the configured `weekend_model`, verbatim. A model the server's roster does not list is `ModelHealth::NotInstalled`, named in the plan's degraded banner; there is no family or first-listed substitute.
 
 ---

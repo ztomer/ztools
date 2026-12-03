@@ -43,8 +43,7 @@ commit or run id for them.
   `vendor/camoufox-rs/Cargo.lock`, and reports exactly one major behind (`rusqlite`).
 - **The order of the open work, and who can move each item:**
   - agent-runnable now: H1 (the lockfile refresh), then H7 (the one major behind);
-  - upstream-gated: H6 (a `png` release after 0.18.1 carrying `b2f10c6`);
-  - owner-free, small: D1 (give the weekend-exclude contract a home in the code).
+  - upstream-gated: H6 (a `png` release after 0.18.1 carrying `b2f10c6`).
 - Earlier plans and phases: `git show 6a10475:docs/ROADMAP.md`.
 
 ## Rulings in force this file must not re-litigate
@@ -70,35 +69,6 @@ Each is dated and sourced; a later ruling on the same subject replaces the earli
 - **CI clones gates_of_heck at a NAMED release, never `main`** (owner, 2026-11-08, CI.PUBLIC,
   `c4ae634`: `GOH_TAG` in `.github/workflows/ci.yml`). The pin is raised deliberately, in its own
   commit, when ztools adopts a newer gate; it is not an open question.
-
-## Contracts other repos build on
-
-### `ztools weekend exclude` — what the `routines` row button calls
-
-Shipped and consumed by `routines`; kept here, not pruned, because four source files and the
-CHANGELOG point at this section as the contract's only prose home (D1 moves it, then deletes it).
-
-The planner's exclusion list has ONE writer, this command (`rust/src/ztools/weekend/exclude.rs`);
-`routines` calls it rather than editing `conf/weekend.toml`. The contract,
-pinned by `rust/tests/cli_weekend_exclude.rs` and `rust/src/ztools/weekend/exclude_tests.rs`:
-- **Invocation:** `ztools weekend exclude "<place>"` adds; `ztools weekend exclude "<place>" --undo`
-  removes. `<place>` is the row's IDENTITY: its bold name in the newest stored plan, exactly as the
-  plan prints it (`| * 3.0/5 | **Kortright Centre for Conservation** (Vaughan) | ...` sends
-  `Kortright Centre for Conservation`). Never a row index — rows reorder between runs. Matching is
-  case-, whitespace- and quote-insensitive; the plan's spelling is what is stored.
-- **Stdout:** exactly one JSON object, on every exit status:
-  `{"schema":1,"action":"exclude"|"include","place":<as sent>,"result":"added"|"removed"|"unchanged"|"refused"|"failed","entry":<stored spelling>|null,"file":<path>|null,"entries":<list length>|null,"reason":<text>|null}`.
-  `reason` is set exactly when `result` is `refused` or `failed`, and is written for a person.
-- **Exit status:** `0` added, removed or unchanged (a repeat is a no-op, never an error); `3`
-  refused — the place is not in the newest plan, is malformed, or the file's list sits under a
-  table (C8), so retrying the same request cannot help; `1` failed — no config file, unreadable
-  or invalid TOML, lock wait over 10 s, or the write failed; `2` is clap's own usage error.
-- **Guarantees:** edits the file the planner reads (the first `weekend_exclusions_paths` entry
-  with a top-level list), preserving comments and keeping the list above every table; atomic
-  (temp file + rename, permissions kept, through a symlink to its target); serialised by an
-  exclusive lock on the file, so concurrent presses lose no entry; a no-op leaves the file
-  byte-identical. The plan store it validates against is `WEEKEND_OUTPUT_DIR`, the one the tab
-  reads.
 
 ## Phase H — currency (house rule: newest release of every layer)
 
@@ -140,19 +110,3 @@ Execution order: H1, H7, then H6 when upstream allows.
   `tools/tests/test_miniz_oxide_single_version.py` is still green.
 - **Blocked by:** upstream (the next `png` release after 0.18.1); the umbrella plan lists it as
   "a png release (ztools H6)".
-
-## Phase D — documentation homes
-
-Why last: it changes no behaviour and waits on nothing, but it is the only way the contract above
-stops being the single prose copy. Depends on nothing; Size: S.
-
-### D1 — the weekend-exclude contract lives in the code that pins it
-- **Class:** a spec held in a roadmap, which is the one file the house deletes done work from; four
-  source files and the CHANGELOG point at it by section title, so the roadmap cannot prune it
-  without breaking them.
-- **Why now:** the "Contracts other repos build on" section is the only shipped-work text left in
-  this file, and it is kept only because of these pointers.
-- **Done when:** the contract text sits in the module docs of `rust/src/ztools/weekend/exclude.rs`;
-  `grep -rn "Contracts other repos" rust docs` prints nothing but this item; the section above is
-  deleted; `python3 -m pytest tools/tests` and the gate are green.
-- **Blocked by:** nothing.

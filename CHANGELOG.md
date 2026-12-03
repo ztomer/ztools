@@ -11,6 +11,9 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+### Removed
+- **The weekend planner is no longer a command or a routine (ZT.NOWEEKEND; owner 2026-11-26: "remove the weekend planner from routines").** `ztools weekend-plan`, `ztools weekend exclude`, the plan's `ztools status`, the `weekend`/`weekend-plan` aliases (`install.sh` removes the ones it linked earlier), the `weekend.keep_days` setting and the routines manifest's weekend task, tab and Exclude action are gone; each name is now refused as unknown. `routines.toml` keeps only its `[settings]` half, with a `[run]` routines requires held out of scheduled runs (`enabled = false`). A `weekend.keep_days` value already stored in `~/.config/ztools/settings.toml` is ignored. The planner library stays as the subject of `model-eval`'s weekend rows.
+
 ### Fixed
 - **The think slot's decode floor reads a real `osaurus bench` (LM.MEASUREINERT).** The rule gated a think candidate under 8 tok/s at an 8k prompt, but nothing ever measured the rate, so the gate never fired. The nightly now runs `osaurus bench` (8192 prompt tokens, 3 runs, through the health-checked door under the GPU lock) for a think candidate the rest of the rule would switch to, and decides again with the rate. A bench that cannot be read fails the night and keeps the candidate staged; it never passes the floor. A NaN rate is gated too.
 - **The "outside nomination plus Hebrew" second measure is removed (LM.MEASUREINERT).** Nothing filled either field, so the clause never applied. Every nightly candidate is the scout's nomination, so the flag could only have been a constant, and the clause would then have promoted a candidate on a Hebrew tie.

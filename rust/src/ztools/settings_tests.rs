@@ -59,24 +59,25 @@ fn zero_days_keeps_only_the_newest() {
     assert!(newest.exists());
 }
 
-/// Both day counts exist, default 7, round-trip through the file, and list as
-/// a choice of the fixed options; an unknown key or count is refused.
+/// The day count defaults to 7, round-trips through the file, and lists as a
+/// choice of the fixed options; an unknown key or count is refused, the
+/// retired `weekend.keep_days` among them (ZT.NOWEEKEND), and a value an older
+/// build stored under it is ignored, never a reason to fail the list.
 #[test]
 fn day_counts_default_round_trip_and_refuse_what_is_not_offered() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    for key in [TWITTER_RETENTION, WEEKEND_RETENTION] {
-        assert_eq!(get_at(&path, key).unwrap(), DEFAULT_KEEP_DAYS, "{key}");
-    }
-    set_at(&path, WEEKEND_RETENTION, 0).unwrap();
-    assert_eq!(get_at(&path, WEEKEND_RETENTION).unwrap(), 0);
-    assert_eq!(get_at(&path, TWITTER_RETENTION).unwrap(), 7);
-    assert!(set_at(&path, "weekend.keep_day", 7).is_err());
-    assert!(set_at(&path, WEEKEND_RETENTION, 5).is_err());
+    assert_eq!(get_at(&path, TWITTER_RETENTION).unwrap(), DEFAULT_KEEP_DAYS);
+    std::fs::write(&path, "\"weekend.keep_days\" = 3\n").unwrap();
+    set_at(&path, TWITTER_RETENTION, 0).unwrap();
+    assert_eq!(get_at(&path, TWITTER_RETENTION).unwrap(), 0);
+    assert!(set_at(&path, "twitter.keep_day", 7).is_err());
+    assert!(set_at(&path, "weekend.keep_days", 7).is_err());
+    assert!(set_at(&path, TWITTER_RETENTION, 5).is_err());
 
     let listed = list_json_at(&path).unwrap();
     let rows = listed.as_array().unwrap();
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 1);
     for row in rows {
         assert_eq!(row["kind"], "choice");
         assert!(row["title"].as_str().unwrap().contains("{}"), "{row}");
@@ -86,8 +87,8 @@ fn day_counts_default_round_trip_and_refuse_what_is_not_offered() {
         );
         assert!(row.get("help").is_none(), "no explanatory text: {row}");
     }
-    assert_eq!(rows[0]["value"], "7");
-    assert_eq!(rows[1]["value"], "0");
+    assert_eq!(rows[0]["key"], TWITTER_RETENTION);
+    assert_eq!(rows[0]["value"], "0");
 }
 
 /// The old toggles: `true` reads as the 7 days it meant; `false` meant "keep
@@ -97,12 +98,9 @@ fn day_counts_default_round_trip_and_refuse_what_is_not_offered() {
 fn a_legacy_toggle_migrates_or_is_refused_by_name() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    std::fs::write(
-        &path,
-        "\"weekend.rolling_7_days\" = true\n\"twitter.rolling_7_days\" = false\n",
-    )
-    .unwrap();
-    assert_eq!(get_at(&path, WEEKEND_RETENTION).unwrap(), 7);
+    std::fs::write(&path, "\"twitter.rolling_7_days\" = true\n").unwrap();
+    assert_eq!(get_at(&path, TWITTER_RETENTION).unwrap(), 7);
+    std::fs::write(&path, "\"twitter.rolling_7_days\" = false\n").unwrap();
     let why = get_at(&path, TWITTER_RETENTION).unwrap_err().to_string();
     assert!(
         why.contains("keep everything") && why.contains("twitter.keep_days"),
@@ -124,10 +122,10 @@ fn the_cli_lists_gets_sets_and_refuses_by_name() {
     let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
     cli(&[], false).unwrap();
     cli(&[], true).unwrap();
-    cli(&s(&["set", WEEKEND_RETENTION, "3"]), false).unwrap();
-    cli(&s(&["get", WEEKEND_RETENTION]), false).unwrap();
-    assert_eq!(get_at(&settings_path(), WEEKEND_RETENTION).unwrap(), 3);
-    let why = cli(&s(&["set", WEEKEND_RETENTION, "a week"]), false).unwrap_err();
+    cli(&s(&["set", TWITTER_RETENTION, "3"]), false).unwrap();
+    cli(&s(&["get", TWITTER_RETENTION]), false).unwrap();
+    assert_eq!(get_at(&settings_path(), TWITTER_RETENTION).unwrap(), 3);
+    let why = cli(&s(&["set", TWITTER_RETENTION, "a week"]), false).unwrap_err();
     assert!(why.to_string().contains("not a day count"), "{why}");
     let why = cli(&s(&["frobnicate"]), false).unwrap_err();
     assert!(why.to_string().contains("usage"), "{why}");
@@ -145,12 +143,12 @@ fn retain_prunes_to_the_setting_and_skips_what_it_cannot_read() {
     let newest = touch(store.path(), "b.md", 0, now);
 
     std::fs::create_dir_all(settings_path().parent().unwrap()).unwrap();
-    std::fs::write(settings_path(), "\"weekend.rolling_7_days\" = false\n").unwrap();
-    retain(store.path(), WEEKEND_RETENTION);
+    std::fs::write(settings_path(), "\"twitter.rolling_7_days\" = false\n").unwrap();
+    retain(store.path(), TWITTER_RETENTION);
     assert!(old.exists(), "an unreadable setting deletes nothing");
 
-    set_at(&settings_path(), WEEKEND_RETENTION, 3).unwrap();
-    retain(store.path(), WEEKEND_RETENTION);
+    set_at(&settings_path(), TWITTER_RETENTION, 3).unwrap();
+    retain(store.path(), TWITTER_RETENTION);
     assert!(!old.exists(), "older than 3 days goes");
     assert!(newest.exists());
     drop(env);

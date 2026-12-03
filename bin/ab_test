@@ -217,10 +217,8 @@ run_collect_parity() {
 }
 
 run_cli_test "Twitter Summarizer" twitter-summarize "usage"
-run_cli_test "Weekend Planner"    weekend-plan     "usage"
 run_cli_test "Image Renamer"      image-renamer    "usage"
 run_cli_test "Model Quality Benchmark" model-eval  "usage"
-run_cli_test "Weekend status"     status           "usage"
 run_cli_test "Twitter status"     twitter-status   "usage"
 
 run_rust_suite

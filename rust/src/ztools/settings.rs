@@ -40,22 +40,14 @@ pub struct Setting {
 }
 
 pub const TWITTER_RETENTION: &str = "twitter.keep_days";
-pub const WEEKEND_RETENTION: &str = "weekend.keep_days";
 
 /// Every setting there is. A key not listed here is refused, so a typo can
 /// never be stored and silently ignored.
-pub const SETTINGS: &[Setting] = &[
-    Setting {
-        key: TWITTER_RETENTION,
-        title: "Keep Twitter summaries for {} days",
-        legacy: "twitter.rolling_7_days",
-    },
-    Setting {
-        key: WEEKEND_RETENTION,
-        title: "Keep weekend plans for {} days",
-        legacy: "weekend.rolling_7_days",
-    },
-];
+pub const SETTINGS: &[Setting] = &[Setting {
+    key: TWITTER_RETENTION,
+    title: "Keep Twitter summaries for {} days",
+    legacy: "twitter.rolling_7_days",
+}];
 
 /// `~/.config/ztools/settings.toml`.
 #[must_use]

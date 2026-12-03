@@ -115,7 +115,9 @@ def test_default_install_leaves_the_brew_bin_to_brew(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert _brew_link_conflicts(prefix) == [], "install.sh wrote into the brew prefix bin"
     assert (home / ".local" / "bin" / "ztools").is_file()
-    assert os.readlink(home / ".local" / "bin" / "weekend") == "ztools"
+    assert os.readlink(home / ".local" / "bin" / "twitter") == "ztools"
+    # ZT.NOWEEKEND: the planner's aliases are no longer installed.
+    assert not (home / ".local" / "bin" / "weekend").is_symlink()
 
 
 def test_explicit_brew_bin_is_refused_before_any_write(tmp_path):
@@ -165,3 +167,18 @@ def test_unknown_argument_is_refused(tmp_path):
     r, home = _run(tmp_path, stubs, ["--bogus"])
     assert r.returncode != 0
     assert not (home / ".local" / "bin" / "ztools").exists()
+
+
+def test_stale_weekend_aliases_of_this_binary_are_removed(tmp_path):
+    """ZT.NOWEEKEND: an earlier install linked `weekend`/`weekend-plan` at ztools;
+    the planner is gone, so those links go, and a same-named file that is not
+    ours stays."""
+    _, stubs = _setup(tmp_path)
+    bin_dir = tmp_path / "home" / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "weekend").symlink_to("ztools")
+    (bin_dir / "weekend-plan").symlink_to("/somewhere/else")
+    r, _ = _run(tmp_path, stubs)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (bin_dir / "weekend").is_symlink()
+    assert os.readlink(bin_dir / "weekend-plan") == "/somewhere/else"

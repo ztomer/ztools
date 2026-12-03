@@ -1,8 +1,8 @@
 //! The argv the SYMLINKED binary runs on, and the config `load_config` resolves.
 //!
-//! `install.sh` puts eight names in `$(brew --prefix)/bin`, each a symlink to
+//! `install.sh` puts six names in `$(brew --prefix)/bin`, each a symlink to
 //! the one `ztools` binary, so for an installed user `argv[0]` is the only
-//! thing separating `oeval` from `ztools weekend-plan`. Nothing in
+//! thing separating `oeval` from `ztools twitter-summarize`. Nothing in
 //! `tests/cli_dispatch_ztools.rs` exercises that: it always spawns the binary
 //! under its own name, so the implication branch never fires anywhere in the
 //! suite. These tests ARE that branch — and the symlink list is read out of
@@ -82,8 +82,6 @@ fn names_of(table: &[(&str, &str)]) -> Vec<String> {
 const INSTALLER_ALIASES: &[(&str, &str)] = &[
     ("twitter", "twitter-summarize"),
     ("twitter-summarize", "twitter-summarize"),
-    ("weekend", "weekend-plan"),
-    ("weekend-plan", "weekend-plan"),
     ("rename_images", "image-renamer"),
     ("image-renamer", "image-renamer"),
     ("oeval", "model-eval"),
@@ -118,14 +116,16 @@ fn every_symlink_install_sh_creates_implies_its_subcommand() {
 #[test]
 fn a_name_that_is_not_an_alias_gets_no_subcommand() {
     for name in [
-        "ztools",           // the binary's own name: a subcommand is still required
-        "ab_test",          // the dev harness install.sh explicitly removes
-        "status",           // a subcommand name, not a program name
-        "twitter_status",   // likewise
-        "oeval-extra",      // a near miss must not match
-        "WEEKEND",          // argv[0] names are matched exactly, not case-folded
-        "weekend-plan.exe", // the installer links extensionless names
-        " ztools",          // and not whitespace-trimmed either
+        "ztools",         // the binary's own name: a subcommand is still required
+        "ab_test",        // the dev harness install.sh explicitly removes
+        "status",         // a subcommand name, not a program name
+        "twitter_status", // likewise
+        "oeval-extra",    // a near miss must not match
+        "TWITTER",        // argv[0] names are matched exactly, not case-folded
+        "oeval.exe",      // the installer links extensionless names
+        "weekend",        // the planner is gone (ZT.NOWEEKEND): no alias left
+        "weekend-plan",   // likewise
+        " ztools",        // and not whitespace-trimmed either
     ] {
         assert_eq!(implied_subcommand(name), None, "{name} must imply nothing");
     }
@@ -139,12 +139,11 @@ fn a_name_that_is_not_an_alias_gets_no_subcommand() {
 }
 
 /// The name is the LAST component of `argv[0]`: the installer links
-/// `/opt/homebrew/bin/weekend`, and only the leaf is in the table.
+/// `/opt/homebrew/bin/twitter`, and only the leaf is in the table.
 #[test]
 fn the_installers_absolute_paths_take_their_last_component() {
     for (argv0, sub) in [
-        ("/opt/homebrew/bin/weekend", "weekend-plan"),
-        ("/usr/local/bin/weekend", "weekend-plan"), // a ZTOOLS_INSTALL_DIR override
+        ("/usr/local/bin/oeval", "model-eval"), // a ZTOOLS_INSTALL_DIR override
         ("/tmp/ztools-install/bin/oeval", "model-eval"),
         ("/opt/homebrew/bin/rename_images", "image-renamer"),
         ("/opt/homebrew/bin/twitter", "twitter-summarize"),
@@ -158,19 +157,19 @@ fn the_installers_absolute_paths_take_their_last_component() {
     // A directory in the path that IS an alias name must not decide: only the
     // last component is the program's name.
     assert_eq!(
-        argv_with_implied_subcommand(argv(&["/opt/homebrew/bin/weekend/ztools"])),
-        argv(&["/opt/homebrew/bin/weekend/ztools"]),
+        argv_with_implied_subcommand(argv(&["/opt/homebrew/bin/oeval/ztools"])),
+        argv(&["/opt/homebrew/bin/oeval/ztools"]),
     );
 }
 
-/// The implied subcommand goes BEFORE the user's flags, so `weekend
-/// --location X` parses. Inserting anywhere else would put a flag in the
+/// The implied subcommand goes BEFORE the user's flags, so `oeval
+/// --suite full` parses. Inserting anywhere else would put a flag in the
 /// subcommand slot.
 #[test]
 fn the_implied_subcommand_lands_before_the_users_flags() {
     assert_eq!(
-        argv_with_implied_subcommand(argv(&["weekend", "--location", "Vaughan/Toronto"])),
-        argv(&["weekend", "weekend-plan", "--location", "Vaughan/Toronto"]),
+        argv_with_implied_subcommand(argv(&["oeval", "--suite", "full"])),
+        argv(&["oeval", "model-eval", "--suite", "full"]),
     );
     assert_eq!(
         argv_with_implied_subcommand(argv(&["/opt/homebrew/bin/twitter", "--json", "-"])),
@@ -192,12 +191,12 @@ fn the_implied_subcommand_lands_before_the_users_flags() {
     );
 }
 
-/// `weekend weekend-plan …` must stay ONE subcommand: the implication exists
+/// `oeval model-eval …` must stay ONE subcommand: the implication exists
 /// for the spellings that omit it.
 #[test]
 fn an_explicit_subcommand_is_neither_overridden_nor_duplicated() {
     for (given, sub) in [
-        (vec!["weekend", "weekend-plan"], "weekend-plan"),
+        (vec!["oeval", "model-eval"], "model-eval"),
         (vec!["oeval", "model-eval", "--suite", "full"], "model-eval"),
         (
             vec![
@@ -224,27 +223,22 @@ fn an_explicit_subcommand_is_neither_overridden_nor_duplicated() {
 
 /// An explicitly named subcommand placed AFTER a global flag is duplicated
 /// today. Pinned because that is what the code does, not because it is right:
-/// the implication only looks at `argv[1]`, so `weekend --config p
-/// weekend-plan` gets a second copy inserted in front of the flag and clap
+/// the implication only looks at `argv[1]`, so `oeval --config p
+/// model-eval` gets a second copy inserted in front of the flag and clap
 /// then sees the real one as a stray argument. The spellings that work are
-/// `weekend --config p` (implied) and `ztools --config p weekend-plan`
+/// `oeval --config p` (implied) and `ztools --config p model-eval`
 /// (explicit, no symlink). If the implication ever learns to skip leading
 /// global options this goes red — that is the change, not a broken test.
 #[test]
 fn an_explicit_subcommand_after_a_global_flag_is_duplicated_today() {
     assert_eq!(
-        argv_with_implied_subcommand(argv(&[
-            "weekend",
-            "--config",
-            "/tmp/z.toml",
-            "weekend-plan"
-        ])),
+        argv_with_implied_subcommand(argv(&["oeval", "--config", "/tmp/z.toml", "model-eval"])),
         argv(&[
-            "weekend",
-            "weekend-plan",
+            "oeval",
+            "model-eval",
             "--config",
             "/tmp/z.toml",
-            "weekend-plan"
+            "model-eval"
         ]),
     );
 }
@@ -261,7 +255,7 @@ fn an_unknown_program_name_is_handed_to_clap_untouched() {
         "ab_test",
         ".",
         "..",
-        "weekend/..",
+        "oeval/..",
         "",
     ] {
         let before = argv(&[argv0]);
@@ -271,10 +265,10 @@ fn an_unknown_program_name_is_handed_to_clap_untouched() {
             "argv[0] {argv0:?} must acquire nothing"
         );
     }
-    // And with args: `ztools weekend-plan` is already the explicit shape.
+    // And with args: `ztools model-eval` is already the explicit shape.
     assert_eq!(
-        argv_with_implied_subcommand(argv(&["ztools", "weekend-plan", "--location", "Vaughan"])),
-        argv(&["ztools", "weekend-plan", "--location", "Vaughan"]),
+        argv_with_implied_subcommand(argv(&["ztools", "model-eval", "--suite", "full"])),
+        argv(&["ztools", "model-eval", "--suite", "full"]),
     );
 }
 

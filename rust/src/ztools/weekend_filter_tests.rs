@@ -213,6 +213,30 @@ fn exclusions_fall_back_to_the_built_in_defaults() {
     drop(env);
 }
 
+/// The first configured file whose TOP-LEVEL `exclude_places` is a non-empty
+/// list wins; a file where the key is not a list, or is empty, is skipped
+/// rather than read as an exclusion (ZT.NOWEEKEND moved this reader out of the
+/// retired `weekend exclude` writer, whose tests pinned it until then).
+#[test]
+fn exclusions_come_from_the_first_file_with_a_top_level_list() {
+    let env = TestEnv::new();
+    let not_a_list = env.root().join("scalar.toml");
+    std::fs::write(&not_a_list, "exclude_places = \"Kortright\"\n").unwrap();
+    let empty = env.root().join("empty.toml");
+    std::fs::write(&empty, "exclude_places = []\n").unwrap();
+    let listed = env.root().join("listed.toml");
+    std::fs::write(&listed, "exclude_places = [\"Kortright\", 3]\n").unwrap();
+    let config = crate::config::ZtoolsConfig {
+        weekend_exclusions_paths: [&not_a_list, &empty, &listed]
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect(),
+        ..crate::config::ZtoolsConfig::default()
+    };
+    assert_eq!(load_exclusions(&config), vec!["Kortright".to_string()]);
+    drop(env);
+}
+
 /// An event with no location is titled by its name alone — "Rib Fest ()" would
 /// read as missing data rather than as an event with nowhere stated.
 #[test]
