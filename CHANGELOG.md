@@ -11,6 +11,8 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+## v4.0.0 — the weekend planner is no longer a command or a routine _(2026-12-03)_
+
 ### Removed
 - **The weekend planner is no longer a command or a routine (ZT.NOWEEKEND; owner 2026-11-26: "remove the weekend planner from routines").** `ztools weekend-plan`, `ztools weekend exclude`, the plan's `ztools status`, the `weekend`/`weekend-plan` aliases (`install.sh` removes the ones it linked earlier), the `weekend.keep_days` setting and the routines manifest's weekend task, tab and Exclude action are gone; each name is now refused as unknown. `routines.toml` keeps only its `[settings]` half, with a `[run]` routines requires held out of scheduled runs (`enabled = false`). A `weekend.keep_days` value already stored in `~/.config/ztools/settings.toml` is ignored. The planner library stays as the subject of `model-eval`'s weekend rows.
 
