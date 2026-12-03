@@ -226,6 +226,52 @@
    ],
    "quiet": true,
    "note": "first run at load 5.14-4.57; rerun once, quiet"
+  },
+  {
+   "date": "2026-11-26",
+   "model": "inkling-2-mini-janght4.2",
+   "chip": "Apple M4 Max",
+   "prompt_tokens": 1024,
+   "actual_prompt_tokens": 879,
+   "runs": 3,
+   "prefill_tps": 345.4,
+   "decode_tps": 59.9,
+   "decode_tps_samples": [
+    59.9,
+    60.7,
+    53.5
+   ],
+   "ttft_ms": 2536,
+   "cached_ttft_ms": 2474,
+   "load_1m": [
+    4.77,
+    4.33
+   ],
+   "quiet": false,
+   "note": "first run at load 4.77-4.33; rerun once at 4.68-4.91 (8192 run 2 lost connection), neither quiet; first run kept"
+  },
+  {
+   "date": "2026-11-26",
+   "model": "inkling-2-mini-janght4.2",
+   "chip": "Apple M4 Max",
+   "prompt_tokens": 8192,
+   "actual_prompt_tokens": 6734,
+   "runs": 3,
+   "prefill_tps": 326.7,
+   "decode_tps": 53.0,
+   "decode_tps_samples": [
+    53.0,
+    53.2,
+    36.1
+   ],
+   "ttft_ms": 20610,
+   "cached_ttft_ms": 21436,
+   "load_1m": [
+    4.77,
+    4.33
+   ],
+   "quiet": false,
+   "note": "first run at load 4.77-4.33; rerun once at 4.68-4.91 (8192 run 2 lost connection), neither quiet; first run kept"
   }
  ]
 }
