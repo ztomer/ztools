@@ -13,7 +13,7 @@ use crate::config::ZtoolsConfig;
 #[command(
     name = "ztools",
     version,
-    about = "Native Rust ztools: Twitter summarizer, image renamer, model eval."
+    about = "Native Rust ztools: Twitter summarizer, weekend planner, image renamer, model eval."
 )]
 struct Cli {
     /// Path to a ztools TOML config file (see `ZtoolsConfig`). Without it,
@@ -24,6 +24,24 @@ struct Cli {
 
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+/// `ztools weekend ...`.
+#[derive(Subcommand)]
+enum WeekendCmd {
+    /// Add a place to the planner's `exclude_places` list (or `--undo` it).
+    ///
+    /// The place is a row's bold name exactly as the newest stored plan prints
+    /// it. Prints one JSON object on stdout; exit 0 = added/removed/unchanged,
+    /// 3 = refused (unknown or malformed place), 1 = failed. The contract is
+    /// in the module docs of `rust/src/ztools/weekend/exclude.rs`.
+    Exclude {
+        /// The place, as the plan prints it.
+        place: String,
+        /// Remove the place from the list instead.
+        #[arg(long)]
+        undo: bool,
+    },
 }
 
 /// A deliberate exit status: the command already printed its result, and the
@@ -42,6 +60,29 @@ impl std::fmt::Display for Exit {
 }
 
 impl std::error::Error for Exit {}
+
+/// `ztools weekend exclude`: print the result JSON, exit by its contract.
+fn weekend_exclude(config: &ZtoolsConfig, place: &str, undo: bool) -> Result<()> {
+    use crate::ztools::weekend::exclude::{Action, edit, report};
+    let action = if undo {
+        Action::Include
+    } else {
+        Action::Exclude
+    };
+    let result = edit(
+        &config.weekend_exclusions_paths,
+        &crate::ztools::store::weekend_output_dir(),
+        action,
+        place,
+    );
+    let (json, code) = report(action, place, &result);
+    println!("{json}");
+    if code == 0 {
+        return Ok(());
+    }
+    let reason = json["reason"].as_str().unwrap_or_default().to_string();
+    Err(Exit { code, reason }.into())
+}
 
 #[derive(Subcommand)]
 enum Cmd {
@@ -83,6 +124,36 @@ enum Cmd {
         #[arg(long)]
         last_updated: bool,
     },
+    /// Run native Rust Weekend planner.
+    #[command(version)]
+    WeekendPlan {
+        /// Location string (e.g. "Vaughan/Toronto").
+        #[arg(long, default_value = "Vaughan/Toronto")]
+        location: String,
+        /// Optional path to write markdown plan.
+        #[arg(long)]
+        md_out: Option<PathBuf>,
+        /// Print the stored plan from the newest run. Read-only: runs no model
+        /// and touches no network (what a dashboard tab must do).
+        #[arg(long)]
+        fetch_latest: bool,
+        /// Print when the newest stored plan was last updated. Read-only.
+        #[arg(long)]
+        last_updated: bool,
+    },
+    /// Weekend planner configuration edits (`exclude`).
+    Weekend {
+        #[command(subcommand)]
+        cmd: WeekendCmd,
+    },
+    /// Print the weekend plan's status as JSON.
+    ///
+    /// Additive and read-only: reads the newest weekend plan, runs nothing
+    /// else. The scheduled `ztools status` in `routine do` and the tabs that
+    /// show it need a machine-readable answer, not a summary that reads like
+    /// a person wrote it because the two eventually disagree in tense.
+    #[command(version)]
+    Status,
     /// Print the twitter summarizer's status as JSON for the routines harness.
     ///
     /// Read-only: reads the newest stored summary, runs no browser and no
@@ -202,6 +273,7 @@ enum Cmd {
 /// that must NOT acquire a subcommand).
 fn implied_subcommand(prog: &str) -> Option<&'static str> {
     match prog {
+        "weekend" | "weekend-plan" => Some("weekend-plan"),
         "twitter" | "twitter-summarize" => Some("twitter-summarize"),
         "image-renamer" | "rename_images" | "rename-images" => Some("image-renamer"),
         "model-eval" | "oeval" => Some("model-eval"),
@@ -216,14 +288,14 @@ fn implied_subcommand(prog: &str) -> Option<&'static str> {
 fn argv_with_implied_subcommand(mut args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
     if let Some(first) = args.first() {
         // The file name, not the whole argv[0]: the installer links
-        // `/opt/homebrew/bin/twitter`, and only the last component is the name
+        // `/opt/homebrew/bin/weekend`, and only the last component is the name
         // the table is keyed on.
         let prog = std::path::Path::new(first)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("");
-        // Explicit wins and is never duplicated: `twitter twitter-summarize`
-        // already says which subcommand to run, and `twitter --since X` needs the
+        // Explicit wins and is never duplicated: `weekend weekend-plan` already
+        // says which subcommand to run, and `weekend --location X` needs the
         // one inserted in front of the flag.
         if let Some(sub) = implied_subcommand(prog)
             && (args.len() == 1 || args.get(1).and_then(|s| s.to_str()) != Some(sub))
@@ -235,7 +307,7 @@ fn argv_with_implied_subcommand(mut args: Vec<std::ffi::OsString>) -> Vec<std::f
 }
 
 /// The argv with the subcommand implied by the program's own name inserted:
-/// a `twitter` symlink runs `ztools twitter-summarize`, and so on.
+/// a `weekend` symlink runs `ztools weekend-plan`, and so on.
 fn args_with_implied_subcommand() -> Vec<std::ffi::OsString> {
     argv_with_implied_subcommand(std::env::args_os().collect())
 }
@@ -324,7 +396,19 @@ pub fn run() -> Result<()> {
     let config = load_config(cli.config)?;
     match cli.cmd {
         Cmd::TwitterSummarize { .. } => dispatch_twitter(&config, cli.cmd),
+        Cmd::WeekendPlan {
+            location,
+            md_out,
+            fetch_latest,
+            last_updated,
+        } => {
+            crate::cli_ztools::weekend_plan(&config, &location, md_out, fetch_latest, last_updated)
+        }
         Cmd::ImageRenamer { dir, apply } => crate::cli_ztools::image_renamer(&config, &dir, apply),
+        Cmd::Weekend {
+            cmd: WeekendCmd::Exclude { place, undo },
+        } => weekend_exclude(&config, &place, undo),
+        Cmd::Status => crate::cli_ztools::status(&config),
         Cmd::TwitterStatus => crate::ztools::twitter_status::run(),
         Cmd::Deps => crate::ztools::deps::cli(),
         Cmd::Settings { args, json } => crate::ztools::settings::cli(&args, json),

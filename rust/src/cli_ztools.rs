@@ -1,12 +1,13 @@
-//! Dispatch for the ztools subcommands: the Twitter summarizer, the image
-//! renamer and the model benchmark.
+//! Dispatch for the ztools subcommands: the Twitter summarizer, the weekend
+//! planner, the image renamer and the model benchmark.
 //!
 //! Ported from `routines/src/cli_ztools.rs` when the ztools modules moved into
 //! their own crate; the functions now take `&ZtoolsConfig` directly instead of
 //! the routines `Config` wrapper they used to be handed.
 
+use crate::ztools::autoswitch::canary::Verdict;
 use anyhow::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::ZtoolsConfig;
 
@@ -27,6 +28,272 @@ pub(crate) fn task_matches_filter(task_name: &str, filter: &str) -> bool {
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .any(|n| task_name == n || task_name.ends_with(n))
+}
+
+/// The json slot's canary counts this weekend run (LM.AUTOSWITCH).
+fn watch_json(config: &ZtoolsConfig, started: std::time::Instant, verdict: Verdict) {
+    crate::ztools::autoswitch::canary::observe_live(
+        "json",
+        &config.weekend_model,
+        verdict,
+        started.elapsed().as_secs_f64(),
+    );
+}
+
+pub(crate) fn weekend_plan(
+    config: &ZtoolsConfig,
+    location: &str,
+    md_out: Option<PathBuf>,
+    fetch_latest: bool,
+    last_updated: bool,
+) -> Result<()> {
+    if fetch_latest || last_updated {
+        return crate::ztools::store::weekend_latest(last_updated);
+    }
+
+    let now = jiff::ZonedDateTime::now().date();
+
+    // The same window `ztools status` checks the stored plan against: Friday
+    // to Sunday, or to Monday when the province observes that Monday.
+    let province = crate::ztools::weekend::holidays::load_province(&config.weekend_region_paths)
+        .map_err(anyhow::Error::msg)?;
+    let (friday, sunday) = crate::ztools::weekend::plan_window(now, province);
+    if let Some(holiday) = province.holiday_on(sunday) {
+        println!(
+            "→ {} on {sunday}: the plan covers the long weekend",
+            holiday.name
+        );
+    }
+
+    // The family's ages on the plan's first day, from the config's birthdays
+    // -- the one source; there is no default list to drift from them.
+    let ages = crate::ztools::weekend::family::family_ages(&config.weekend_region_paths, friday)
+        .map_err(anyhow::Error::msg)?;
+    let ages_label = crate::ztools::weekend::family::ages_label(&ages);
+
+    let d1 = friday.strftime("%Y-%m-%d").to_string();
+    let d2 = sunday.strftime("%Y-%m-%d").to_string();
+    let (from, to) = (friday.strftime("%b %d"), sunday.strftime("%b %d"));
+    let dates_str = format!("{from} to {to}");
+    let year = i32::from(friday.year());
+
+    // Weather is needed BEFORE the pipeline: the draft and structure phases
+    // condition their suggestions and weather labels on the forecast. The
+    // endpoint comes from the config (`weather_url`), so a run can be pointed at
+    // a stub and no invocation of this command has to leave the machine.
+    let raw_weather = crate::ztools::weekend::fetch_weather(&d1, &d2, config);
+    let weather_str = crate::ztools::weekend::format_weather_display(&raw_weather);
+
+    let exclusions = crate::ztools::weekend::load_exclusions(config);
+    let exclusions_str = if exclusions.is_empty() {
+        "none".to_string()
+    } else {
+        exclusions.join(", ")
+    };
+    let ctx = crate::ztools::weekend::PlanContext {
+        location: location.to_string(),
+        ages: ages_label.clone(),
+        date_range: dates_str.clone(),
+        year,
+        exclusions: exclusions_str,
+    };
+
+    let started = std::time::Instant::now();
+    let (transient, corpus, mut health) = crate::ztools::weekend::fetch_duckduckgo_events(
+        location,
+        friday,
+        sunday,
+        &weather_str,
+        &ctx,
+        config,
+    );
+    let (mut fixed, mut transient) = gate_rows(
+        transient,
+        &corpus,
+        config,
+        (friday, sunday),
+        &ages,
+        &mut health,
+    );
+    report_constant_columns(&fixed, &transient, &ages_label);
+    watch_json(
+        config,
+        started,
+        crate::ztools::autoswitch::canary::weekend_verdict(&health),
+    );
+
+    crate::ztools::weekend::apply_scores(&mut fixed, &weather_str, &ages);
+    crate::ztools::weekend::apply_scores(&mut transient, &weather_str, &ages);
+
+    let md_str = crate::ztools::weekend::format_weekend_plan(
+        &transient,
+        &fixed,
+        location,
+        &ages_label,
+        &dates_str,
+        &weather_str,
+        &health,
+    );
+
+    // The dated plan always lands in the store (what `ztools status` and the
+    // dashboard tab read); `--md-out` is an extra copy, e.g. a `_latest`
+    // pointer the tab's refresh keeps.
+    let store = crate::ztools::store::weekend_output_dir();
+    let stored = crate::ztools::store::save_weekend_plan(&store, friday, sunday, &md_str)?;
+    println!("✓ saved to {}", stored.display());
+    crate::ztools::settings::retain(&store, crate::ztools::settings::WEEKEND_RETENTION);
+    if let Some(out_path) = md_out {
+        std::fs::write(&out_path, &md_str)?;
+        println!("✓ saved to {}", out_path.display());
+    }
+
+    crate::ztools::weekend::print_weekend_plan_gorgeous(
+        &dates_str,
+        &weather_str,
+        &fixed,
+        &transient,
+    );
+    Ok(())
+}
+
+/// The row gates, in order, each one's drop count going into the plan's own
+/// ledger line: provenance first (a row that traces to nothing we fetched is
+/// invention, and there is no point judging an invented row's dates or
+/// weather label), then same-event merging (`weekend/dedup.rs`; after
+/// provenance, so a sourced row is never folded into an unsourced twin that
+/// is then dropped), then the exclusion list, then C3 (a dated transient event
+/// outside the plan's weekend is dropped and each survivor's `day` reconciled
+/// with its own dates), then suitability (`gate_suitability`), then the
+/// weather labels on both lists.
+///
+/// Returns `(fixed, transient)`.
+fn gate_rows(
+    transient: Vec<crate::ztools::weekend::WeekendEvent>,
+    corpus: &str,
+    config: &ZtoolsConfig,
+    (friday, sunday): (jiff::civil::Date, jiff::civil::Date),
+    ages: &[u32],
+    health: &mut crate::ztools::weekend::PlanHealth,
+) -> (
+    Vec<crate::ztools::weekend::WeekendEvent>,
+    Vec<crate::ztools::weekend::WeekendEvent>,
+) {
+    health.provenance.extracted = transient.len();
+    let (transient, provenance_notes) =
+        crate::ztools::weekend::drop_unsourced_rows(transient, corpus);
+    let (transient, price_notes) =
+        crate::ztools::weekend::fields::clear_unsourced_prices(transient, corpus);
+    health.provenance.unsourced = health.provenance.extracted - transient.len();
+    for note in provenance_notes.iter().chain(&price_notes) {
+        println!("→ {note}");
+    }
+    // The same event scraped from two results is one row: merged before any
+    // gate judges it, so a merged twin's fields reach every later gate.
+    let before = transient.len();
+    let (transient, twin_notes) =
+        crate::ztools::weekend::merge_duplicate_events(transient, i32::from(friday.year()));
+    health.provenance.duplicate = before - transient.len();
+    for note in &twin_notes {
+        println!("→ {note}");
+    }
+    let exclusions = crate::ztools::weekend::load_exclusions(config);
+    let before = transient.len();
+    let (transient, drop_notes) =
+        crate::ztools::weekend::drop_excluded_places(transient, &exclusions);
+    health.provenance.excluded = before - transient.len();
+    for note in &drop_notes {
+        println!("→ {note}");
+    }
+    let (_, fixed) = crate::ztools::weekend::load_cached_activities(config);
+
+    let before = transient.len();
+    let (transient, window_notes) =
+        crate::ztools::weekend::drop_events_outside_window(transient, friday, sunday);
+    health.provenance.outside_window = before - transient.len();
+    let (transient, day_notes) =
+        crate::ztools::weekend::reconcile_day_with_dates(transient, friday, sunday);
+    for note in window_notes.iter().chain(day_notes.iter()) {
+        println!("→ {note}");
+    }
+
+    let region = crate::ztools::weekend_cache::load_region_lists(&config.weekend_region_paths);
+    let places: Vec<String> = region.cities.into_iter().chain(region.in_region).collect();
+    let (fixed, transient) = gate_suitability(fixed, transient, ages, &places, health);
+
+    let (fixed, weather_notes) = crate::ztools::weekend::correct_weather_labels(fixed);
+    let (transient, weather_notes_t) = crate::ztools::weekend::correct_weather_labels(transient);
+    for note in weather_notes.iter().chain(weather_notes_t.iter()) {
+        println!("→ {note}");
+    }
+    (fixed, transient)
+}
+
+/// The suitability gates (`weekend/suitability.rs`), after the window: a
+/// listing page's title is no venue and no event, a row that fits none of the
+/// children is not recommended in either half, and a transient row that is
+/// only a fixed venue repeated is dropped. Every drop is counted as
+/// `unsuitable` in the plan's ledger and named on the operator's channel.
+fn gate_suitability(
+    fixed: Vec<crate::ztools::weekend::WeekendEvent>,
+    transient: Vec<crate::ztools::weekend::WeekendEvent>,
+    ages: &[u32],
+    places: &[String],
+    health: &mut crate::ztools::weekend::PlanHealth,
+) -> (
+    Vec<crate::ztools::weekend::WeekendEvent>,
+    Vec<crate::ztools::weekend::WeekendEvent>,
+) {
+    use crate::ztools::weekend::suitability as fit;
+    let before = transient.len();
+    let (transient, listing_notes, _) = fit::reject_listing_page_titles(transient, places);
+    let (transient, age_notes) = fit::drop_unsuitable_for_ages(transient, ages);
+    let (transient, family_notes) = fit::drop_not_for_families(transient, ages);
+    let (fixed, fixed_notes) = fit::drop_unsuitable_for_ages(fixed, ages);
+    let (transient, twin_notes) = fit::drop_duplicates_of_fixed(transient, &fixed);
+    health.provenance.unsuitable = before - transient.len();
+    for note in [
+        listing_notes,
+        age_notes,
+        family_notes,
+        fixed_notes,
+        twin_notes,
+    ]
+    .iter()
+    .flatten()
+    {
+        println!("→ {note}");
+    }
+    (fixed, transient)
+}
+
+/// The constant-column check runs LAST, over what survived; it reports and
+/// changes nothing. The configured family range is the one suspect that is
+/// not a literal (C4).
+fn report_constant_columns(
+    fixed: &[crate::ztools::weekend::WeekendEvent],
+    transient: &[crate::ztools::weekend::WeekendEvent],
+    ages: &str,
+) {
+    let mut suspects: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    suspects.insert("Target Ages".to_string(), vec![ages.to_string()]);
+    for (label, values) in crate::ztools::weekend::PROMPT_CONSTANTS {
+        suspects.insert(
+            label.to_string(),
+            values
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
+        );
+    }
+    for note in crate::ztools::weekend::flag_constant_columns(fixed, &suspects)
+        .into_iter()
+        .chain(crate::ztools::weekend::flag_constant_columns(
+            transient, &suspects,
+        ))
+    {
+        println!("→ {note}");
+    }
 }
 
 pub(crate) fn image_renamer(config: &ZtoolsConfig, dir: &Path, apply: bool) -> Result<()> {
@@ -63,6 +330,19 @@ pub(crate) mod eval_report;
 #[path = "cli_ztools_eval_runner.rs"]
 mod eval_runner;
 use eval_runner::run_full_suite;
+
+/// `ztools status`: the harness's view of this project, as JSON.
+///
+/// Read-only: reads the newest weekend plan and says whether it covers the
+/// upcoming weekend and has transient events. Runs nothing, so a status check
+/// never spends minutes scraping or burns a model run.
+///
+/// # Errors
+///
+/// Only when the status JSON cannot be written to stdout.
+pub(crate) fn status(config: &ZtoolsConfig) -> Result<()> {
+    crate::ztools::status::run(config)
+}
 
 /// The action to perform for `ztools model-eval`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

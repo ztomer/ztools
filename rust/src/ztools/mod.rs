@@ -15,6 +15,7 @@ pub mod residency;
 pub mod scout;
 pub mod select;
 pub mod settings;
+pub mod status;
 pub mod store;
 pub mod store_corpus;
 pub mod twitter;

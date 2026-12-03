@@ -215,8 +215,8 @@ fn exclusions_fall_back_to_the_built_in_defaults() {
 
 /// The first configured file whose TOP-LEVEL `exclude_places` is a non-empty
 /// list wins; a file where the key is not a list, or is empty, is skipped
-/// rather than read as an exclusion (ZT.NOWEEKEND moved this reader out of the
-/// retired `weekend exclude` writer, whose tests pinned it until then).
+/// rather than read as an exclusion (the reader is `weekend exclude`'s
+/// `source`, kept pinned here from the planner's side).
 #[test]
 fn exclusions_come_from_the_first_file_with_a_top_level_list() {
     let env = TestEnv::new();

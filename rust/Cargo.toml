@@ -82,8 +82,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 toml = "1"
-# Format-preserving edits: the autoswitch selection rewrites the operator's
-# config and must keep its comments and table order.
+# Format-preserving edits: `ztools weekend exclude` rewrites the operator's
+# conf/weekend.toml and must keep its comments and table order (F1).
 toml_edit = "0.25"
 # The house's shared library (LIB.1): selfheal and the Camoufox dependency rows
 # live there, once, for ztools, sys_updater and app_updates. A git dependency

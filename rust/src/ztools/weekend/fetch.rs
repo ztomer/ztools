@@ -1,4 +1,3 @@
-use anyhow::Result;
 use jiff::civil::Date;
 
 use super::WeekendEvent;
@@ -251,11 +250,10 @@ fn monolithic_transient(
 /// Returns the structured events, the corpus they were judged against, and
 /// the health record the plan's warning is written from.
 ///
-/// # Errors
-///
-/// When the model is still resident after the phases (the release the
-/// residency seam waits for failed): a model left in memory while idle is the
-/// run's failure, not a printed aside.
+/// Infallible: a model still resident after the phases is said in the plan's
+/// health (`release_fault`) beside its events, never a failed run
+/// (ZT.CHAINRELEASE), so there is no error for a caller to handle.
+#[must_use]
 pub fn fetch_duckduckgo_events(
     location: &str,
     d1: Date,
@@ -263,7 +261,7 @@ pub fn fetch_duckduckgo_events(
     weather_str: &str,
     ctx: &PlanContext,
     config: &crate::config::ZtoolsConfig,
-) -> Result<(Vec<WeekendEvent>, String, PlanHealth)> {
+) -> (Vec<WeekendEvent>, String, PlanHealth) {
     fetch_duckduckgo_events_at(
         location,
         (d1, d2),
@@ -275,10 +273,7 @@ pub fn fetch_duckduckgo_events(
 }
 
 /// [`fetch_duckduckgo_events`] with the residency seam's timings given.
-///
-/// # Errors
-///
-/// As [`fetch_duckduckgo_events`].
+#[must_use]
 pub fn fetch_duckduckgo_events_at(
     location: &str,
     (d1, d2): (Date, Date),
@@ -286,7 +281,7 @@ pub fn fetch_duckduckgo_events_at(
     ctx: &PlanContext,
     config: &crate::config::ZtoolsConfig,
     timing: crate::ztools::residency::Timing,
-) -> Result<(Vec<WeekendEvent>, String, PlanHealth)> {
+) -> (Vec<WeekendEvent>, String, PlanHealth) {
     let warm = {
         let config = config.clone();
         std::thread::spawn(move || warm_model_at(&config, timing))
@@ -324,7 +319,7 @@ pub fn fetch_duckduckgo_events_at(
         release_fault: None,
     };
     if !health.model.is_ready() {
-        return Ok((Vec::new(), corpus, health));
+        return (Vec::new(), corpus, health);
     }
 
     let log = PhaseLog::new();
@@ -353,7 +348,7 @@ pub fn fetch_duckduckgo_events_at(
             .map(|f| format!("the weekend model was not released after the plan's phases: {f}"));
     }
 
-    Ok((events, corpus, health))
+    (events, corpus, health)
 }
 
 /// Fallback forecast when the fetch fails.

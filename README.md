@@ -2,7 +2,7 @@
 
 High-performance native Rust local LLM tools for [Osaurus](https://osaurus.ai/).
 
-ZTools provides standalone command-line tools for Twitter timeline summarization, image renaming, and model evaluation benchmarks—running entirely locally on Apple Silicon.
+ZTools provides standalone command-line tools for Twitter timeline summarization, family weekend planning, image renaming, and model evaluation benchmarks—running entirely locally on Apple Silicon.
 
 Detailed architectural deep-dive is available in [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -35,6 +35,7 @@ Installs native Rust binaries directly onto your `PATH`:
 | Command | Alias | Description |
 |---------|-------|-------------|
 | `twitter` | `twitter-summarize` | Scrapes following timeline & generates executive summary |
+| `weekend` | `weekend-plan` | Curates family weekend plans with weather & seasonal events |
 | `rename_images` | `image-renamer` | Renames screenshots/photos using OCR and Vision LLMs |
 | `oeval` | `model-eval` | Benchmarks local LLM performance & accuracy across 30 tasks |
 
@@ -86,7 +87,22 @@ twitter --debug          # Show browser window and verbose output
 - **Quality Gate**: An answer with repeated bullets, more bullets than tweets, or bullets mostly lacking the `(@handle | timestamp)` citation is rejected and the next model in the chain is tried (`rust/src/ztools/twitter/quality.rs`). With `[fallback] on_device` set (shipped: `/usr/bin/fm`), `foundation` is answered on this Mac by Apple's `fm` without the Osaurus server, so a summary is still written, marked degraded, when the server is down; without it every model goes to that one server and the run exits 1 saying so.
 - **Production vs scratch**: only a live fetch writes `~/Documents/twitter_summaries` (or `TWITTER_OUTPUT_DIR`), which the dashboard reads newest-first. `--json` and `--use-cache` runs write a fresh scratch directory and print where; `--md-out` still copies anywhere.
 
-### 2. Image Renamer (`rename_images`)
+### 2. Weekend Planner (`weekend`)
+
+```bash
+weekend
+weekend --location "Vaughan/Toronto"
+weekend --md-out ~/Documents/weekend_plan.md
+```
+
+- **Family from config**: the children's ages are derived from the `[[children]]` birthdays in `conf/weekend.toml` on the plan's first day; there is no `--ages` flag to drift from them.
+- **Long weekends**: the window runs Friday to Sunday, or to Monday when that Monday is a statutory holiday in `[location] province` (Ontario's table is in `rust/src/ztools/weekend/holidays.rs`).
+- **Weather-Aware**: Fetches forecasts for the plan window from Open-Meteo REST API.
+- **Dual-Source Scraping**: Scrapes seasonal festivals and activities through a three-engine search (DuckDuckGo, then Bing, then Brave); the plan states when a bot wall starved the corpus instead of calling the weekend quiet.
+- **4-Phase LLM Pipeline**: Condenses weather → Extracts candidate snippets → Drafts itinerary → Structures validated JSON.
+- **Rule Enforcement**: Drops unsourced rows, ensures in-window dates, and applies venue exclusions from `conf/weekend.toml`; drops rows that fit none of the children (read from the age field, the name and the description), listing-page titles posing as events or venues, and transient rows that only repeat a fixed venue. The configured model is used verbatim: one the server does not list is named in the plan, never substituted.
+
+### 3. Image Renamer (`rename_images`)
 
 ```bash
 rename_images ~/Desktop/screenshots
@@ -98,7 +114,7 @@ rename_images /path/to/photos --vlm-model qwen3.8-27b-8bit
 - **Vision Fallback**: Uses OpenAI-compatible base64 data URIs for images lacking OCR text.
 - **Sanitization**: Generates clean, descriptive snake_case filenames.
 
-### 3. Model Evaluator (`oeval`)
+### 4. Model Evaluator (`oeval`)
 
 ```bash
 oeval                    # Run full model benchmark
@@ -110,7 +126,7 @@ oeval --model qwen3.8-27b-8bit
 - Evaluates models against 29 automated task suites (financial analysis, adversarial resistance, JSON extraction, entity grounding).
 - Uses kernel-level GPU locking (`gpu_lock`) to synchronize access across concurrent tasks.
 
-### 4. Model reference check (`ztools models refcheck`)
+### 5. Model reference check (`ztools models refcheck`)
 
 ```bash
 ztools models refcheck               # check, and repair a missing Osaurus reference
@@ -132,7 +148,7 @@ one-section document: `osaurus config plan` must show only that reference, then
 re-appliable). Exit 0 clean, 3 found and repaired, 1 still wrong. `[best_models]`
 errors are reported, not repaired.
 
-### 5. Model scout (`ztools models scout`, propose-only)
+### 6. Model scout (`ztools models scout`, propose-only)
 
 ```bash
 ztools models scout                       # who could replace each slot's model

@@ -11,6 +11,9 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+### Changed
+- **The weekend planner is a command again, outside the routines dashboard (ZT.WEEKENDCLI; owner 2026-12-03: "The weekend planner should still be installed as a cli tool, just not as part of the routines dashboard").** `ztools weekend-plan`, `ztools weekend exclude`, the plan's `ztools status`, the `weekend`/`weekend-plan` aliases (linked again by `install.sh` and the Homebrew formula) and the `weekend.keep_days` setting are back as they were before v4.0.0. The routines manifest still has no weekend task, tab or Exclude action.
+
 ## v4.0.0 — the weekend planner is no longer a command or a routine _(2026-12-03)_
 
 ### Removed

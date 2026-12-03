@@ -4,6 +4,56 @@
       "file": "rust/src/ztools/refcheck/door.rs",
       "text": ".with_context(|| format!(\"waiting for {line}\"))?",
       "reason": "run_now's try_wait error (ZT.DOORTIMEOUT): waitpid on a child this function spawned and alone reaps fails only with ECHILD or EINVAL, neither of which a test can cause without reaping the child behind std's back; the success and the timeout arms are tested in door_tests"
+    },
+    {
+      "file": "rust/src/cli_ztools.rs",
+      "text": "println!(",
+      "reason": "weekend_plan's long-weekend line (ZT.WEEKENDCLI): it prints only when the run's real today falls before a Sunday whose Monday is a statutory holiday; the window takes jiff::ZonedDateTime::now() and the holiday rule is tested in holidays.rs's own tests"
+    },
+    {
+      "file": "rust/src/cli_ztools.rs",
+      "text": "\"→ {} on {sunday}: the plan covers the long weekend\",",
+      "reason": "weekend_plan's long-weekend line (ZT.WEEKENDCLI): it prints only when the run's real today falls before a Sunday whose Monday is a statutory holiday; the window takes jiff::ZonedDateTime::now() and the holiday rule is tested in holidays.rs's own tests"
+    },
+    {
+      "file": "rust/src/cli_ztools.rs",
+      "text": "holiday.name",
+      "reason": "weekend_plan's long-weekend line (ZT.WEEKENDCLI): it prints only when the run's real today falls before a Sunday whose Monday is a statutory holiday; the window takes jiff::ZonedDateTime::now() and the holiday rule is tested in holidays.rs's own tests"
+    },
+    {
+      "file": "rust/src/ztools/status.rs",
+      "text": "|| \"an unreadable date range\".to_string(),",
+      "reason": "build_status's window fallback (ZT.WEEKENDCLI): store::newest_dated_plan returns only files whose name parse_window_from_filename reads, so the window is always Some here"
+    },
+    {
+      "file": "rust/src/ztools/status.rs",
+      "text": "|_| String::new(),",
+      "reason": "build_status's ran_at fallback (ZT.WEEKENDCLI): jiff refuses a SystemTime only outside years -9999..9999, which no file's mtime on this machine carries"
+    },
+    {
+      "file": "rust/src/ztools/weekend/exclude.rs",
+      "text": ".map_err(|e| EditError::Failed(format!(\"cannot resolve {}: {e}\", path.display())))",
+      "reason": "target's canonicalize (ZT.WEEKENDCLI): the path was just found by is_file, so it fails only if the file vanishes between the two calls, a race no test can schedule"
+    },
+    {
+      "file": "rust/src/ztools/weekend/exclude.rs",
+      "text": "}",
+      "reason": "lock's inode-changed retry (ZT.WEEKENDCLI): the held lock names a file another writer renamed away between open and try_lock; concurrent_writers_lose_no_entry exercises it only when the scheduler interleaves so"
+    },
+    {
+      "file": "rust/src/ztools/weekend/exclude.rs",
+      "text": "Err(std::fs::TryLockError::Error(e)) => return Err(fail(e)),",
+      "reason": "lock's flock error arm (ZT.WEEKENDCLI): flock on an open regular file fails only with EBADF/EINVAL/ENOLCK, none of which a test can cause on a local file"
+    },
+    {
+      "file": "rust/src/ztools/weekend/exclude.rs",
+      "text": ".ok_or_else(|| EditError::Failed(\"the list vanished mid-edit\".into()))?;",
+      "reason": "edit's re-read of the list it just inserted or found (ZT.WEEKENDCLI): the key is an array at this point on every path, so the None arm is unreachable"
+    },
+    {
+      "file": "rust/src/cli_ztools.rs",
+      "text": "\"none\".to_string()",
+      "reason": "weekend_plan's empty-exclusions label (ZT.WEEKENDCLI): load_exclusions falls back to the non-empty builtin list whenever no configured file has a non-empty top-level list, so it never returns an empty list"
     }
   ]
 }

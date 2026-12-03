@@ -9,8 +9,8 @@ interpreter; `tools/*.py` are dev gates.
 ## Current state
 
 - **Rust** (`rust/src/ztools/`) — the implementation. Entry points:
-  `twitter-summarize`, `image-renamer`, `model-eval`, `twitter-status`
-  (the weekend planner's `weekend-plan` and `status` went with ZT.NOWEEKEND); `routines*.toml` run the binary.
+  `twitter-summarize`, `weekend-plan`, `image-renamer`, `model-eval`, `status`,
+  `twitter-status`; `routines*.toml` run the binary.
 - **Python** — gone. `tests/fixtures/*/expected_python_*.json` hold what it
   produced on its last run, so byte-agreement survives as a golden.
 

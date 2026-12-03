@@ -52,7 +52,7 @@ fn a_model_left_resident_after_the_phases_keeps_the_plan_and_says_why() {
         quick_release(),
     );
 
-    let (_, _, health) = outcome.expect("a finished plan is kept when its model outstays it");
+    let (_, _, health) = outcome;
     let reason = health.release_fault.expect("the release fault is said");
     assert!(reason.contains("still resident"), "{reason}");
     assert!(reason.contains("Keep Model Loaded"), "{reason}");
@@ -78,7 +78,7 @@ fn a_model_the_server_unloads_leaves_the_run_a_success() {
         patient_release(),
     );
 
-    assert!(outcome.is_ok(), "{:?}", outcome.err());
+    drop(outcome);
     assert_eq!(fake.last_health(), Some(vec![]), "{:?}", fake.calls());
     drop(env);
 }
@@ -103,7 +103,7 @@ fn a_weekend_run_makes_no_request_outside_the_gpu_lock() {
         patient_release(),
     );
 
-    assert!(outcome.is_ok(), "{:?}", outcome.err());
+    drop(outcome);
     assert!(
         fake.calls().len() > 3,
         "the run must have reached the server: {:?}",

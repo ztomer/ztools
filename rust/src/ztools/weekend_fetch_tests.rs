@@ -182,8 +182,7 @@ fn corpus_building_dedupes_keeps_only_region_backed_snippets_and_counts_them() {
     // dropped for lacking region evidence, and the candidate counter must see
     // exactly one line (the operator println path).
     let (events, corpus, _health) =
-        fetch_duckduckgo_events("Vaughan", window().0, window().1, "sunny", &ctx(), &config)
-            .unwrap();
+        fetch_duckduckgo_events("Vaughan", window().0, window().1, "sunny", &ctx(), &config);
 
     assert_eq!(
         corpus.matches("- Vaughan Fall Fair:").count(),
@@ -232,8 +231,7 @@ fn a_dead_draft_phase_falls_back_to_the_monolithic_prompt_and_parses_real_events
     let config = sandboxed_config(&env, DEAD, &serve_chat(monolithic_json), DEAD);
 
     let (events, corpus, _health) =
-        fetch_duckduckgo_events("Vaughan", window().0, window().1, "sunny", &ctx(), &config)
-            .unwrap();
+        fetch_duckduckgo_events("Vaughan", window().0, window().1, "sunny", &ctx(), &config);
 
     assert!(corpus.is_empty(), "search is dead, so no corpus: {corpus}");
     assert_eq!(events.len(), 1, "{events:?}");
@@ -281,8 +279,7 @@ fn test_fetch_duckduckgo_events() {
     let env = TestEnv::new();
     let config = sandboxed_config(&env, DEAD, DEAD, DEAD);
     let (events, corpus, health) =
-        fetch_duckduckgo_events("Vaughan", window().0, window().1, "sunny", &ctx(), &config)
-            .unwrap();
+        fetch_duckduckgo_events("Vaughan", window().0, window().1, "sunny", &ctx(), &config);
     assert!(
         events.is_empty(),
         "unreachable search and model must yield nothing, not invented events: {events:?}"
