@@ -197,13 +197,9 @@ pub fn pairs_to_judge(rows: &[Row], all_pairs: bool) -> Vec<(usize, usize)> {
     out
 }
 
-/// The load averages, as `sysctl -n vm.loadavg` says them.
+/// The load averages, as `sysctl -n vm.loadavg` says them, read in process.
 fn load_averages() -> String {
-    std::process::Command::new("sysctl")
-        .args(["-n", "vm.loadavg"])
-        .output()
-        .ok()
-        .map_or_default(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    crate::ztools::kernel::load_averages().unwrap_or_default()
 }
 
 /// Ask `model` about `rows`' pairs, loaded and released by the residency

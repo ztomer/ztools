@@ -102,6 +102,9 @@ pub(super) const CLEARED: &[&str] = &[
     // eval::gpu_lock::claim_grace: the house lock's claim grace. Cleared, so an operator's
     // exported value cannot move which ownerless lock a classifier test calls stale.
     "GPU_LOCK_CLAIM_GRACE",
+    // tests/kernel_in_process.rs: turns that binary's child half on. Cleared, so an
+    // operator's exported value cannot make a normal run's child test print instead of pass.
+    "ZTOOLS_KERNEL_CHILD_PID",
 ];
 
 /// Variables read by code OUTSIDE the crate — the house gate's checkout
@@ -112,8 +115,12 @@ pub(super) const CLEARED: &[&str] = &[
 /// variable appears.
 ///
 /// Test-only because it exists solely to be checked by the gate in `audit`.
+///
+/// `TZ` is libc's: every `localtime` reads it. The crate reads it only to mirror how the
+/// setuid `/bin/ps` filters it (`kernel::mac::lstart`), so the GPU lock's start time
+/// matches the house's under any zone; clearing it would only move which zone a test sees.
 #[cfg(test)]
-pub(super) const EXTERNAL: &[&str] = &["GOH_DIR"];
+pub(super) const EXTERNAL: &[&str] = &["GOH_DIR", "TZ"];
 
 /// Every managed variable, spelled out.
 ///
@@ -150,6 +157,7 @@ pub(super) const MANAGED: &[&str] = &[
     "ZTOOLS_EXE",
     "ZTOOLS_GPU_LOCK_DIR",
     "ZTOOLS_GPU_LOCK_OWNER",
+    "ZTOOLS_KERNEL_CHILD_PID",
     "ZTOOLS_MEMINFO",
     "ZTOOLS_MODEL_AUTO",
     "ZTOOLS_RELEASE_GRACE_SECS",

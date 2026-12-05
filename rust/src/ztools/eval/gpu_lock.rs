@@ -7,7 +7,6 @@
 use anyhow::{Result, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 pub const DEFAULT_LOCK_DIR: &str = "/tmp/mac-osaurus-gpu.lock";
@@ -94,19 +93,12 @@ pub fn lock_dir() -> PathBuf {
     PathBuf::from(DEFAULT_LOCK_DIR)
 }
 
-/// Retrieve process start time with whitespace normalized (matching Python/Bash cross-language contract).
+/// The start time of `pid` as the house halves record it: `ps -o lstart=` with whitespace
+/// collapsed, the cross-language contract. Read in process ([`crate::ztools::kernel`]):
+/// a `ps` by name cost ~18 process starts a call (ZT.SPAWNPSSTART).
 #[must_use]
 pub fn start_time(pid: u32) -> String {
-    let output = Command::new("ps")
-        .args(["-o", "lstart=", "-p", &pid.to_string()])
-        .output();
-    match output {
-        Ok(out) if out.status.success() => {
-            let raw = String::from_utf8_lossy(&out.stdout);
-            raw.split_whitespace().collect::<Vec<_>>().join(" ")
-        }
-        _ => String::new(),
-    }
+    crate::ztools::kernel::start_time(pid)
 }
 
 /// Read (pid, `start_time`, label) from the lock's `owner` file. As the house reader

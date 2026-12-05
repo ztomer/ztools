@@ -5,6 +5,7 @@ pub mod deps;
 pub mod embeddings;
 pub mod eval;
 pub mod image_renamer;
+pub mod kernel;
 pub mod llm;
 pub mod model_eval;
 pub mod model_health;
@@ -28,6 +29,8 @@ mod model_health_tests;
 
 #[cfg(test)]
 mod gpu_lock_callers_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod kernel_tests;
 
 use std::io::{IsTerminal, Write};
 use std::process::{Command, Stdio};

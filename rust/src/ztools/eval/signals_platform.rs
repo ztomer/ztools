@@ -118,10 +118,21 @@ const KIB_PER_GB: f64 = 1024.0 * 1024.0;
 /// the seam; the constants are only the defaults.
 pub const VM_STAT: &str = "/usr/bin/vm_stat";
 
-/// The swap reading's source on macOS. `sysctl` is on `PATH` wherever it
-/// exists, so it is named bare; it is a constant for the same reason as
-/// [`VM_STAT`].
+/// The swap reading's source on macOS: this bare name is the KERNEL's own
+/// `vm.swapusage`, read in process ([`crate::ztools::kernel::swap_usage`]) --
+/// running `sysctl` by name cost ~18 process starts a read (ZT.SPAWNPSSTART).
+/// Any other path given to [`memory_pressure_from`] is a program run for the
+/// same text: the seam the stub tests use.
 pub const SYSCTL: &str = "sysctl";
+
+/// `sysctl -n vm.swapusage`'s text from `sysctl`: the kernel when it is
+/// [`SYSCTL`], else the program at that path.
+fn swap_usage_text(sysctl: &Path) -> Option<String> {
+    if sysctl == Path::new(SYSCTL) {
+        return crate::ztools::kernel::swap_usage();
+    }
+    tool_output(sysctl, &["-n", "vm.swapusage"])
+}
 
 /// The Linux reader, absolute for the same reason as [`VM_STAT`]: it is a file,
 /// not a `PATH` lookup, so a surprising `PATH` cannot silently redirect it.
@@ -306,7 +317,7 @@ pub fn memory_pressure_from(
     if !vm_stat.exists() {
         return None;
     }
-    let swap_gb = parse_swap_used_gb(&tool_output(sysctl, &["-n", "vm.swapusage"])?)?;
+    let swap_gb = parse_swap_used_gb(&swap_usage_text(sysctl)?)?;
     let reclaim_gb = parse_compressor_gb(&tool_output(vm_stat, &[])?)?;
     Some(MemoryPressure {
         swap_gb,
