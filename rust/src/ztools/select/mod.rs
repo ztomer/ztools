@@ -8,6 +8,7 @@ pub mod live;
 pub mod measure;
 pub mod nightly;
 pub mod once;
+pub mod probe;
 pub mod rejected;
 pub mod replay;
 pub mod rule;
@@ -20,6 +21,8 @@ mod bench_tests;
 mod nightly_tests;
 #[cfg(test)]
 mod once_tests;
+#[cfg(test)]
+mod probe_tests;
 #[cfg(test)]
 mod rejected_tests;
 #[cfg(test)]

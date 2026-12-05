@@ -11,6 +11,9 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+### Fixed
+- **The json slot's canary is fed again (LM.JSONCANARYFEED).** Its only consumer, the weekend planner, has run only by hand since v4.0.0 (ZT.WEEKENDCLI kept it out of routines), so a switched json model's canary got no runs and a json regression went unseen until a bench. `ztools models nightly` now probes an open json canary first: it asks the candidate the bench's `json` task (the planner's own structure prompt and validator) and counts the answer as one canary run (a score under 50 or a run over the 1800 s floor rolls the switch back; an eval that did not run is not counted). Three nights confirm a switch; a hand-run `weekend-plan` still counts too. The night's findings line carries the probe's step.
+
 ## v4.1.0 — weekend planner CLI restored (weekend-plan, weekend exclude, status, weekend/weekend-plan aliases, weekend.keep_days); routines manifest keeps no weekend task, tab or action _(2026-12-03)_
 
 ### Changed

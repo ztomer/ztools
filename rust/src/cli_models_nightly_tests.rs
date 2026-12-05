@@ -205,3 +205,32 @@ fn the_night_deletes_a_switched_in_incumbent_14_days_after_its_successor() {
     assert_eq!(live.owned_dirs("cand"), None);
     drop(sandbox);
 }
+
+#[test]
+fn the_night_probes_an_open_json_canary_before_its_own_work() {
+    // LM.JSONCANARYFEED: the weekend planner is no longer scheduled, so the
+    // night itself asks the json candidate and the canary hears of it. Here
+    // the eval cannot start (no binary), which is said and not counted.
+    let _env = crate::test_env::TestEnv::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut live, _) = decided_night(tmp.path());
+    let paths = live.switch_paths();
+    let ledger = crate::ztools::autoswitch::Ledger {
+        canary: Some(crate::ztools::autoswitch::Canary {
+            slot: "json".into(),
+            candidate: "cand".into(),
+            incumbent: "old".into(),
+            opened: 1.0,
+            passed: 0,
+        }),
+        ..Default::default()
+    };
+    ledger.save(&paths).unwrap();
+    let state = live.state_dir.clone();
+    let _ = finish_night(&mut live, &state);
+    let text = std::fs::read_to_string(state.join("findings.md")).unwrap();
+    assert!(
+        text.contains("; → canary json cand: not counted (the json probe did not run: "),
+        "{text}"
+    );
+}

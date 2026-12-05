@@ -106,9 +106,10 @@ fn live_night(
     })
 }
 
-/// Run `live`'s night, act on the slots the rule switched (by the mode:
-/// propose-only unless the owner turned the automatic mode on), and append
-/// its findings line under `state_dir`.
+/// Run `live`'s night: probe an open canary that has no scheduled consumer
+/// ([`probe`](crate::ztools::select::probe::probe)), act on the slots the rule
+/// switched (by the mode: propose-only unless the owner turned the automatic
+/// mode on), and append its findings line under `state_dir`.
 ///
 /// # Errors
 /// An [`Exit`] when the night failed, or the findings cannot be written.
@@ -122,9 +123,17 @@ pub fn finish_night(live: &mut LiveNight, state_dir: &Path) -> Result<()> {
             return Ok(());
         }
     };
+    // An open canary whose consumer runs on no schedule is probed first, so
+    // its rows predate the night's own `since` (LM.JSONCANARYFEED).
+    let canary_paths = live.switch_paths();
+    let probed = crate::ztools::select::probe::probe(live, &canary_paths);
     let outcome = nightly::run(live, &Rule::DESIGN);
     let clock = crate::ztools::autoswitch::clock();
     let mut finding = act_on(live, &outcome, (clock.0, &clock.1));
+    if let Some(line) = probed {
+        finding.push_str("; ");
+        finding.push_str(&line);
+    }
     sweep_retired(live, clock.0, &mut finding);
     println!("{finding}");
     let paths = crate::ztools::autoswitch::Paths {

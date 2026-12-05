@@ -31,6 +31,10 @@ pub(super) struct Fake {
     /// What `osaurus bench` reads; `None` refuses.
     pub(super) decode: Option<f64>,
     pub(super) benched: Vec<String>,
+    /// Every eval row is written incomplete.
+    pub(super) incomplete: bool,
+    /// Every eval row's time, over the per-model default.
+    pub(super) took: Option<f64>,
 }
 
 fn current() -> TaskIdentities {
@@ -74,8 +78,11 @@ impl Night for Fake {
                 timestamp: self.clock,
                 task: t.clone(),
                 score: if t.starts_with("refusal") { 100 } else { score },
-                time: Some(if model == "cand-1b-4bit" { 5.0 } else { 9.0 }),
-                complete: true,
+                time: Some(
+                    self.took
+                        .unwrap_or(if model == "cand-1b-4bit" { 5.0 } else { 9.0 }),
+                ),
+                complete: !self.incomplete,
                 fingerprint: Some(format!("fp-{t}")),
             });
         }

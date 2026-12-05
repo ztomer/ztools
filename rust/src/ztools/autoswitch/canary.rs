@@ -9,7 +9,8 @@ use super::{CANARY_RUNS, Event, Kind, Ledger, Paths, switch};
 /// `summarize`: the rule's own floor for the slot's slowest task, cold load
 /// included (`Rule::DESIGN.summarize_max_seconds`, 600 s); the summarize
 /// step is one such call. `json`: the weekend plan's whole pipeline, which
-/// makes a structure call per batch plus the search, at most 30 minutes.
+/// makes a structure call per batch plus the search, at most 30 minutes; the
+/// nightly probe's one call ([`probe_task`]) is judged by the same floor.
 /// The others have no floor, and a slot with no floor REFUSES to switch
 /// (`switch::refusal`), because no consumer run could confirm or roll it back:
 /// - `filename` and `vlm`: the image renamer is their consumer and counts each
@@ -23,6 +24,23 @@ pub fn floor_seconds(slot: &str) -> Option<f64> {
     match slot {
         "summarize" => Some(crate::ztools::select::Rule::DESIGN.summarize_max_seconds),
         "json" => Some(1800.0),
+        _ => None,
+    }
+}
+
+/// The eval task the nightly job probes `slot`'s open canary with, for a slot
+/// whose consumer runs on no schedule (LM.JSONCANARYFEED).
+///
+/// `json`: its consumer, the weekend planner, is a hand-run command since
+/// ZT.WEEKENDCLI (routines no longer schedules it), so without a probe its
+/// canary could stay open for months. The bench's `json` task is the
+/// planner's own structure prompt and validator (`eval/tasks.rs`, an alias of
+/// `weekend_transient`). `summarize` has a scheduled consumer (the Twitter
+/// routine); the slots with no floor cannot switch, so have no canary.
+#[must_use]
+pub fn probe_task(slot: &str) -> Option<&'static str> {
+    match slot {
+        "json" => Some("json"),
         _ => None,
     }
 }
@@ -151,20 +169,29 @@ pub fn observe_live(slot: &str, model: &str, verdict: Verdict, seconds: f64) {
         verdict,
         seconds,
     };
-    match observe(&paths, (at, &date), &run) {
-        Ok(Step::NotWatched) => {}
-        Ok(Step::Passing(n)) => eprintln!("→ canary {slot} {model}: {n}/{CANARY_RUNS} passed"),
-        Ok(Step::Confirmed(m)) => eprintln!("✓ canary {slot}: {m} confirmed"),
-        Ok(Step::Inconclusive(why)) => eprintln!("→ canary {slot} {model}: not counted ({why})"),
+    if let Some(line) = said(&run, &observe(&paths, (at, &date), &run)) {
+        eprintln!("{line}");
+    }
+}
+
+/// The line a counted run gets, or `None` when no canary watches it.
+#[must_use]
+pub fn said(run: &Run, step: &anyhow::Result<Step>) -> Option<String> {
+    let (slot, model) = (&run.slot, &run.model);
+    Some(match step {
+        Ok(Step::NotWatched) => return None,
+        Ok(Step::Passing(n)) => format!("→ canary {slot} {model}: {n}/{CANARY_RUNS} passed"),
+        Ok(Step::Confirmed(m)) => format!("✓ canary {slot}: {m} confirmed"),
+        Ok(Step::Inconclusive(why)) => format!("→ canary {slot} {model}: not counted ({why})"),
         Ok(Step::RolledBack {
             candidate,
             restored,
             why,
-        }) => eprintln!(
+        }) => format!(
             "✗ canary {slot}: {candidate} failed ({why}); the selection is back on {restored}"
         ),
-        Err(e) => eprintln!("⚠ canary {slot}: {e:#}"),
-    }
+        Err(e) => format!("⚠ canary {slot}: {e:#}"),
+    })
 }
 
 /// The summarize consumer's gate, read off its result.
