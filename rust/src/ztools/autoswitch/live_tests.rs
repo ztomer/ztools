@@ -118,3 +118,41 @@ fn the_json_gate_reads_the_plans_health() {
     };
     assert!(matches!(weekend_verdict(&h), Verdict::Failed(ref w) if w.contains("not installed")));
 }
+
+#[test]
+fn a_live_consumer_run_reaches_the_open_canary_under_the_users_home() {
+    use super::canary::observe_live;
+    let sandbox = crate::test_env::TestEnv::new();
+    let paths = super::Paths::from_home();
+    super::Ledger {
+        canary: Some(super::Canary {
+            slot: "json".into(),
+            candidate: "cand".into(),
+            incumbent: "old".into(),
+            opened: 1.0,
+            passed: 0,
+        }),
+        ..super::Ledger::default()
+    }
+    .save(&paths)
+    .unwrap();
+    observe_live("json", "cand", Verdict::Passed, 5.0);
+    let ledger = super::Ledger::load(&paths).unwrap();
+    assert_eq!(ledger.canary.map(|c| c.passed), Some(1));
+    drop(sandbox);
+}
+
+#[test]
+fn a_fault_counting_a_run_is_said() {
+    use super::canary::{Run, said};
+    let run = Run {
+        slot: "json".into(),
+        model: "cand".into(),
+        verdict: Verdict::Passed,
+        seconds: 1.0,
+    };
+    assert_eq!(
+        said(&run, &Err(anyhow::anyhow!("ledger unreadable"))).as_deref(),
+        Some("⚠ canary json: ledger unreadable")
+    );
+}

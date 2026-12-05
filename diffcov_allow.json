@@ -37,11 +37,6 @@
     },
     {
       "file": "rust/src/ztools/weekend/exclude.rs",
-      "text": "}",
-      "reason": "lock's inode-changed retry (ZT.WEEKENDCLI): the held lock names a file another writer renamed away between open and try_lock; concurrent_writers_lose_no_entry exercises it only when the scheduler interleaves so"
-    },
-    {
-      "file": "rust/src/ztools/weekend/exclude.rs",
       "text": "Err(std::fs::TryLockError::Error(e)) => return Err(fail(e)),",
       "reason": "lock's flock error arm (ZT.WEEKENDCLI): flock on an open regular file fails only with EBADF/EINVAL/ENOLCK, none of which a test can cause on a local file"
     },
