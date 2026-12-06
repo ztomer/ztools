@@ -67,7 +67,10 @@ not have.
 """
 
 import os
+import shlex
+import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -270,3 +273,155 @@ def no_real_server_restart(request, tmp_path, monkeypatch, real_gpu_lock):
             f"{fault}. Point ZTOOLS_GPU_LOCK_DIR at tmp_path in the test itself."
         )
     assert not failures, "\n\n".join(failures)
+
+
+# ── install.sh's dependency-graph read, paid once per session (ZT.INSTALLGATEROWS) ──
+#
+# install.sh finds house-lib's platform.sh through `cargo metadata`, a real
+# toolchain read (~0.3 s, more under load). Every install.sh test used to pay it
+# per row: 35 rows, 12.1 s, for one path that cannot change within a session.
+# The read now happens ONCE, unmocked: install.sh itself runs with the real
+# cargo behind a wrapper that keeps a copy of what cargo printed. Every other
+# install.sh test answers `cargo metadata` from that copy, byte for byte, so
+# install.sh's own jq query still selects house-lib out of the real graph.
+
+#: The real cargo and jq, resolved from the caller's PATH once.
+REAL_CARGO = shutil.which("cargo")
+REAL_JQ = shutil.which("jq")
+
+#: The environment rustup and cargo read, passed through when the caller set it.
+CARGO_PASSTHROUGH = ("CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "CARGO_NET_OFFLINE")
+
+INSTALL_SH = Path(__file__).resolve().parent.parent.parent / "install.sh"
+
+
+def install_cache_env(root):
+    """XDG_CACHE_HOME under the session's root; goh's HEAD exports where they are.
+
+    The house TUI install.sh sources loads goh's HEAD export, building it under
+    GOH_HEAD_CACHE when it is missing (26 MB, 1 to 23 s measured under load).
+    Its default follows XDG_CACHE_HOME, so a test HOME of its own built a fresh
+    export per test. The exports are goh's documented shared store, one
+    immutable directory per commit that goh prunes itself, so the caller's is
+    named here; every other cache install.sh's helpers keep stays under `root`,
+    shared by the session on purpose: the TUI's python-probe cache is keyed by
+    PATH and HOME, so a row never reads an answer probed for another.
+    """
+    xdg = root / "xdg-cache"
+    xdg.mkdir(exist_ok=True)
+    head = os.environ.get("GOH_HEAD_CACHE") or str(
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "goh" / "head"
+    )
+    return {"XDG_CACHE_HOME": str(xdg), "GOH_HEAD_CACHE": head}
+
+
+@dataclass(frozen=True)
+class InstallDiscovery:
+    """The one unmocked run of install.sh's platform gate."""
+
+    #: install.sh at ZTOOLS_PLATFORM_CHECK_ONLY=1 for Darwin/arm64, real cargo.
+    result: subprocess.CompletedProcess
+    #: Exists once install.sh ran any cargo command but `metadata`, or any brew.
+    reached: Path
+    #: The ZTOOLS_INSTALL_DIR it was given: the check-only exit must not create it.
+    install_dir: Path
+    #: What the real `cargo metadata` printed: the stubs replay this file.
+    graph: Path
+    #: The arguments install.sh gave that `cargo metadata`, one line.
+    argv: Path
+    #: The cache environment of every install.sh run of the session; see
+    #: `install_cache_env`.
+    cache_env: dict
+
+    def metadata_replay(self) -> str:
+        """The /bin/sh lines a stub cargo answers `cargo metadata` with.
+
+        The saved graph, for the arguments the real read was given and no
+        others: an install.sh that changed its read on some other path (a flag
+        added after the check-only exit, or only on Linux) is refused here,
+        not served the graph it never asked for. Refuses up front when the
+        real read left nothing to replay, with install.sh's own words, rather
+        than letting every row fail on a symptom.
+        """
+        r = self.result
+        assert self.argv.is_file() and self.graph.is_file() and self.graph.stat().st_size, (
+            f"the real `cargo metadata` read left nothing to replay:\n{r.stdout}{r.stderr}"
+        )
+        argv = shlex.quote(self.argv.read_text().rstrip("\n"))
+        return (
+            'if [ "$1" = metadata ]; then\n'
+            f'  [ "$*" = {argv} ] && exec cat {shlex.quote(str(self.graph))}\n'
+            '  echo "stub cargo: metadata asked with other arguments than the real read: $*" >&2\n'
+            "  exit 1\n"
+            "fi\n"
+        )
+
+
+@pytest.fixture(scope="session")
+def install_discovery(tmp_path_factory):
+    """Run install.sh's dependency-graph discovery for real, once per session."""
+    assert REAL_CARGO and REAL_JQ, "the install.sh tests need cargo and jq on PATH"
+    root = tmp_path_factory.mktemp("install-discovery")
+    graph = root / "cargo-metadata.json"
+    argv = root / "cargo-metadata.argv"
+    cache_env = install_cache_env(root)
+    wrap = root / "bin"
+    wrap.mkdir()
+    reached = root / "reached"
+    install_dir = root / "install-bin"
+    # The first `cargo metadata` passes through: the real cargo answers, and its
+    # output and arguments are kept (the status is cargo's own, no pipe to lose
+    # it in; the graph appears only whole). A second read, any other cargo call
+    # and any brew call is recorded and fails: a broken check-only exit must not
+    # build or install for real, nor overwrite the graph every row replays.
+    q = {
+        k: shlex.quote(str(v))
+        for k, v in (("cargo", REAL_CARGO), ("graph", graph), ("argv", argv), ("reached", reached))
+    }
+    (wrap / "cargo").write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = metadata ] && [ ! -e {q["argv"]} ]; then\n'
+        f"  printf '%s\\n' \"$*\" > {q['argv']}\n"
+        f'  {q["cargo"]} "$@" > {q["graph"]}.part || exit $?\n'
+        f"  mv {q['graph']}.part {q['graph']} && exec cat {q['graph']}\n"
+        "fi\n"
+        f'echo "cargo $*" >> {q["reached"]}\nexit 1\n'
+    )
+    (wrap / "brew").write_text(f'#!/bin/sh\necho "brew $*" >> {q["reached"]}\nexit 1\n')
+    for name in ("cargo", "brew"):
+        (wrap / name).chmod(0o755)
+    (wrap / "jq").symlink_to(REAL_JQ)
+    env = {
+        # The real cargo's directory follows the wrapper: cargo metadata runs
+        # `rustc -vV`, and on a rustup install that rustc is the proxy beside cargo.
+        "PATH": f"{wrap}:{Path(REAL_CARGO).parent}:/usr/bin:/bin:/usr/sbin:/sbin",
+        "HOME": str(Path.home()),
+        **cache_env,
+        "NO_COLOR": "1",
+        "GOH_DIR": os.environ.get("GOH_DIR", str(Path.home() / "Projects" / "gates_of_heck")),
+        "ZTOOLS_OS": "Darwin",
+        "ZTOOLS_ARCH": "arm64",
+        "ZTOOLS_PLATFORM_CHECK_ONLY": "1",
+        "ZTOOLS_INSTALL_DIR": str(install_dir),
+        # ~/.cargo/config.toml names sccache as the wrapper; nothing is compiled.
+        "RUSTC_WRAPPER": "",
+    }
+    env.update({k: os.environ[k] for k in CARGO_PASSTHROUGH if k in os.environ})
+    result = subprocess.run(
+        ["/bin/bash", str(INSTALL_SH)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=str(INSTALL_SH.parent),
+        check=False,
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+    )
+    return InstallDiscovery(
+        result=result,
+        reached=reached,
+        install_dir=install_dir,
+        graph=graph,
+        argv=argv,
+        cache_env=cache_env,
+    )
