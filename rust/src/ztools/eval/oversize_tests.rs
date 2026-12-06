@@ -147,6 +147,20 @@ fn name_fallback_estimates_from_the_parameter_count_not_the_whole_name() {
     assert_eq!(estimate_model_memory_gb("ORNITH-1.0-35B-MXFP8"), 35);
 }
 
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// A weight shard `len` bytes long holding no data: the sizer reads only
+/// `metadata().len()`, so a sparse file is the same input as 3GiB of zeros.
+/// No block allocated, or red here instead of filling the disk.
+fn sparse_shard(path: &std::path::Path, len: u64) {
+    let file = std::fs::File::create(path).unwrap();
+    file.set_len(len).unwrap();
+    let meta = file.metadata().unwrap();
+    assert_eq!(meta.len(), len);
+    let blocks = std::os::unix::fs::MetadataExt::blocks(&meta);
+    assert_eq!(blocks, 0, "{} is sparse: no data blocks", path.display());
+}
+
 #[test]
 #[serial]
 fn disk_bytes_come_from_weight_shards_only() {
@@ -155,7 +169,7 @@ fn disk_bytes_come_from_weight_shards_only() {
     let models_root = env.path("MLX_MODELS_DIR").join("TestOrg/TestModel-2b");
     std::fs::create_dir_all(&models_root).unwrap();
     std::fs::write(models_root.join("config.json"), "{}").unwrap();
-    std::fs::write(models_root.join("model-a.safetensors"), vec![0u8; 1000]).unwrap();
+    sparse_shard(&models_root.join("model-a.safetensors"), 1000);
     std::fs::write(models_root.join("tokenizer.json"), b"noise").unwrap();
 
     let bytes = model_disk_bytes("testmodel-2b");
@@ -187,7 +201,7 @@ fn disk_estimates_round_up_and_never_report_less_than_one_gb() {
     let model_dir = env.path("MLX_MODELS_DIR").join("Org/TinyModel");
     std::fs::create_dir_all(&model_dir).unwrap();
     std::fs::write(model_dir.join("config.json"), "{}").unwrap();
-    std::fs::write(model_dir.join("w.safetensors"), vec![0u8; 1000]).unwrap();
+    sparse_shard(&model_dir.join("w.safetensors"), 1000);
     assert_eq!(
         estimate_model_memory_gb("tinymodel"),
         1,
@@ -196,21 +210,14 @@ fn disk_estimates_round_up_and_never_report_less_than_one_gb() {
 
     let big_dir = env.path("MLX_MODELS_DIR").join("Org/BigModel");
     std::fs::create_dir_all(&big_dir).unwrap();
-    std::fs::write(
-        big_dir.join("w1.safetensors"),
-        vec![0u8; 2 * 1024 * 1024 * 1024 + 1],
-    )
-    .unwrap();
-    std::fs::write(
-        big_dir.join("w2.safetensors"),
-        vec![0u8; 1024 * 1024 * 1024],
-    )
-    .unwrap();
-    assert_eq!(
-        estimate_model_memory_gb("bigmodel"),
-        4,
-        "2GiB+1 plus 1GiB sums to just over 3GB and rounds UP"
-    );
+    // Without a config the name fallback answers 4 too, and no shard is read.
+    std::fs::write(big_dir.join("config.json"), "{}").unwrap();
+    // 2GiB+1 crosses i32::MAX: a 32-bit length anywhere in the sum shows.
+    sparse_shard(&big_dir.join("w1.safetensors"), 2 * GIB + 1);
+    sparse_shard(&big_dir.join("w2.safetensors"), GIB);
+    assert_eq!(model_disk_bytes("bigmodel"), Some(3 * GIB + 1));
+    // Just over 3GB rounds UP.
+    assert_eq!(estimate_model_memory_gb("bigmodel"), 4);
     drop(env);
 }
 
