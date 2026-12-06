@@ -319,7 +319,7 @@ def install_cache_env(root):
 class InstallDiscovery:
     """The one unmocked run of install.sh's platform gate."""
 
-    #: install.sh at ZTOOLS_PLATFORM_CHECK_ONLY=1 for Darwin/arm64, real cargo.
+    #: install.sh at ZTOOLS_PLATFORM_CHECK_ONLY=1 for macOS/aarch64, real cargo.
     result: subprocess.CompletedProcess
     #: Exists once install.sh ran any cargo command but `metadata`, or any brew.
     reached: Path
@@ -399,14 +399,19 @@ def install_discovery(tmp_path_factory):
         **cache_env,
         "NO_COLOR": "1",
         "GOH_DIR": os.environ.get("GOH_DIR", str(Path.home() / "Projects" / "gates_of_heck")),
-        "ZTOOLS_OS": "Darwin",
-        "ZTOOLS_ARCH": "arm64",
+        # This Mac's accept row in the library's alias spellings, which `uname` never
+        # prints: "gate ok: macOS/aarch64" proves the seam reaches the gate through
+        # the unsourced entry point, where the other rows call `ztools_main` sourced.
+        "ZTOOLS_OS": "macOS",
+        "ZTOOLS_ARCH": "aarch64",
         "ZTOOLS_PLATFORM_CHECK_ONLY": "1",
         "ZTOOLS_INSTALL_DIR": str(install_dir),
         # ~/.cargo/config.toml names sccache as the wrapper; nothing is compiled.
         "RUSTC_WRAPPER": "",
     }
     env.update({k: os.environ[k] for k in CARGO_PASSTHROUGH if k in os.environ})
+    # spawn-ok(SP5 subject=test_the_real_dependency_graph_finds_the_gate): the one unsourced
+    # run of the gate, with the real cargo; every other row replays its read in one bash.
     result = subprocess.run(
         ["/bin/bash", str(INSTALL_SH)],
         capture_output=True,

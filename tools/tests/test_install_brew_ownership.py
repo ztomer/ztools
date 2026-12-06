@@ -14,6 +14,9 @@ real cargo printed for this tree, once per session (conftest's
 `install_discovery`, ZT.INSTALLGATEROWS); the read itself is held unmocked by
 test_install_platform_gate.py.
 
+One full install.sh run per behaviour; the unknown-argument refusal is a row of
+test_install_platform_gate.py's one bash (ZT.SPAWNINSTALLROWS).
+
 `brew link` is simulated the way brew decides a conflict: a target that
 exists and is not already a link into the Cellar.
 """
@@ -101,6 +104,9 @@ def _run(tmp_path, toolchain, args=(), **extra):
         "GOH_DIR": os.environ.get("GOH_DIR", str(Path.home() / "Projects" / "gates_of_heck")),
     }
     env.update(extra)
+    # spawn-ok(SP5 subject=test_default_install_leaves_the_brew_bin_to_brew): the whole install.sh
+    # is the subject, one run per brew-ownership behaviour; the platform rows share one bash
+    # (test_install_platform_gate.py, ZT.SPAWNINSTALLROWS).
     r = subprocess.run(
         ["/bin/bash", str(INSTALL), *args],
         capture_output=True,
@@ -178,10 +184,3 @@ def test_dev_copy_installs_and_says_it_shadows(tmp_path, brew_stubs):
     assert r.returncode == 0, out
     assert "shadow" in out.lower()
     assert (home / ".local" / "bin" / "ztools").is_file()
-
-
-def test_unknown_argument_is_refused(tmp_path, brew_stubs):
-    _, stubs = _setup(tmp_path, brew_stubs)
-    r, home = _run(tmp_path, stubs, ["--bogus"])
-    assert r.returncode != 0
-    assert not (home / ".local" / "bin" / "ztools").exists()
