@@ -38,7 +38,8 @@ if [ -z "${SWEEP_REEXEC:-}" ]; then
   # re-exec BASH_SOURCE points at the snapshot in $TMPDIR, and deriving the repo root
   # from it sends every relative path -- tui/lib.sh, tools/osaurus_one.sh --
   # into the temp directory. Caught by running the guard rather than by reading it.
-  SWEEP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  _sweep_dir=${BASH_SOURCE[0]%/*}; [ "$_sweep_dir" != "${BASH_SOURCE[0]}" ] || _sweep_dir=.   # no dirname process
+  SWEEP_ROOT="$(cd "$_sweep_dir/.." && pwd)"
   _snapshot="$(mktemp "${TMPDIR:-/tmp}/sweep_models.XXXXXX")"
   cat "${BASH_SOURCE[0]}" > "$_snapshot"
   SWEEP_REEXEC=1 SWEEP_ROOT="$SWEEP_ROOT" exec bash "$_snapshot" "$@"
@@ -92,7 +93,9 @@ STATUS="${SWEEP_STATUS:-$ROOT/.sweep_status}"
 # while the live run was perfectly clean. Same class as writing DONE regardless of
 # exit code: the artifact stops describing the run that produced it.
 LOGROOT="${SWEEP_LOGDIR:-${TMPDIR:-/tmp}/ztools-sweep}"
-LOGDIR="$LOGROOT/run-$(date +%Y%m%d-%H%M%S)"
+# The stamp is read in process (bash's printf %T); `date` only on a bash without it.
+printf -v _run_stamp '%(%Y%m%d-%H%M%S)T' -1 2>/dev/null || _run_stamp="$(date +%Y%m%d-%H%M%S)"
+LOGDIR="$LOGROOT/run-$_run_stamp"
 PER_MODEL_TIMEOUT="${SWEEP_MODEL_TIMEOUT:-14400}"   # 4h; a slow model is not a failure
 RESUME=0
 ONLY_MODEL=""
@@ -177,7 +180,7 @@ for MODEL in $MODELS; do
 
   LOG="$LOGDIR/$MODEL.log"
   info "[$i/$TOTAL] $MODEL — running (log: $LOG)"
-  START=$(date +%s)
+  START=${EPOCHSECONDS:-$(date +%s)}   # the clock in process on bash 5
 
   # The native eval (the Python `-m eval` was retired 2026-09-13). One model, the
   # full roster + taxes snapshots, markdown table on stdout.
@@ -185,7 +188,7 @@ for MODEL in $MODELS; do
     --model "$MODEL" --suite full > "$LOG" 2>&1
   CODE=$?
 
-  ELAPSED=$(( $(date +%s) - START ))
+  ELAPSED=$(( ${EPOCHSECONDS:-$(date +%s)} - START ))
   # Let the child's buffered output land before counting. `timeout` returning means
   # the process is gone, not that everything it wrote has reached the file: counting
   # immediately reported 22 of 23 for a model that had in fact scored all 23, with
@@ -206,9 +209,11 @@ for MODEL in $MODELS; do
   # exceeded the number of tasks that exist -- 30 of 23, which is not a progress
   # number, it is a bug wearing one. The name is extracted FIRST and the dedup runs on
   # the name alone, which is what rerun_truncated.sh already does.
-  # `wc -l`, not `grep -c ... || echo 0`: grep -c prints 0 AND exits non-zero when
+  # Counted by awk, not `grep -c ... || echo 0`: grep -c prints 0 AND exits non-zero when
   # nothing matches, so the fallback fired too and TASKS_DONE became "0\n0" -- which
-  # then split the status line in two. wc -l succeeds on empty input.
+  # then split the status line in two. awk prints 0 on empty input. One awk does the
+  # match, the dedup on the name ($2) and the count: the grep | sed | sort -u | wc | tr
+  # pipeline it replaced was five programs a model (ZT.SPAWNSHELLSTUBS).
   # The `|| true` on the grep stage is the same rule for the sibling failure mode: the
   # matcher exits non-zero when it matched NOTHING, which is the ordinary case for a
   # model that refused to score. This script has no `set -e` so that exit is harmless
@@ -217,8 +222,7 @@ for MODEL in $MODELS; do
   # INSIDE the braces keeps the count a value and not an exit status.
   # A scored task is one row of the results table `| task | score | status | ... |`
   # (the old Python log used `  · task:` lines).
-  TASKS_DONE="$( { grep -ohE '^\| [a-z_0-9]+ \| [0-9]+ \| ' "$LOG" 2>/dev/null || true; } \
-    | sed -E 's/^\| ([a-z_0-9]+) .*/\1/' | sort -u | wc -l | tr -d ' ')"
+  TASKS_DONE="$(awk '/^\| [a-z_0-9]+ \| [0-9]+ \| / && !seen[$2]++ { n++ } END { printf "%d\n", n + 0 }' 2>/dev/null < "$LOG" || true)"
   [[ "$TASKS_DONE" =~ ^[0-9]+$ ]] || TASKS_DONE=0
 
   # Remove any prior line for this model so --resume sees one record per model.

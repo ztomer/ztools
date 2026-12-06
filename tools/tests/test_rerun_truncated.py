@@ -25,52 +25,24 @@ The stub `sleep` is a no-op so the "wait for a running sweep" loop can be tested
 spending 60s per poll — the wait itself is asserted by the ORDER of the calls, not by the
 clock.
 
-tui/lib.sh is a formatting library in another checkout: the real one is used when present
-and a minimal stand-in otherwise, because a state-machine test must not fail because a
-second checkout is missing. Assertions are substring matches, so icons do not matter.
+tui/lib.sh is a formatting library in another checkout: one test drives the real one when
+present, the rest a minimal stand-in, because a state-machine test must not fail because a
+second checkout is missing, nor pay the house lib's start-up processes on every run
+(ZT.SPAWNSHELLSTUBS). Assertions are substring matches, so icons do not matter.
 """
 
 import os
-import stat
 import subprocess
 from pathlib import Path
 
 import pytest
+from shellstubs import stub, tui_dir
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO / "tools" / "rerun_truncated.sh"
 REPO_STATUS = REPO / ".sweep_status"
 
 RUN_TIMEOUT = 60
-
-
-def _stub(root, name, body):
-    path = Path(root) / name
-    path.write_text("#!/usr/bin/env bash\n" + body + "\n")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return path
-
-
-def _stand_in_tui(goh):
-    tui = Path(goh) / "tui"
-    tui.mkdir(parents=True, exist_ok=True)
-    (tui / "lib.sh").write_text(
-        "#!/usr/bin/env bash\n"
-        "info() { printf '%s\\n' \"$*\" >&2; }\n"
-        "ok() { printf '%s\\n' \"$*\" >&2; }\n"
-        "warn() { printf '%s\\n' \"$*\" >&2; }\n"
-        "err() { printf '%s\\n' \"$*\" >&2; }\n"
-        'die() { err "$1"; exit "${2:-1}"; }\n'
-        "section() { printf '\\n-- %s --\\n' \"$*\" >&2; }\n"
-    )
-    return goh
-
-
-def _tui_dir(tmp_path):
-    real = Path(os.environ.get("GOH_DIR", Path.home() / "Projects" / "gates_of_heck"))
-    if (real / "tui" / "lib.sh").is_file():
-        return str(real)
-    return str(_stand_in_tui(tmp_path / "gates_of_heck"))
 
 
 #: 16 KiB pages on Apple silicon — the page size the script's arithmetic assumes.
@@ -116,51 +88,71 @@ class Rerun:
         self.server_rc = 0
         self.pgrep_says_sweep = 0  # how many polls report a sweep running
         self.polls = self.root / "polls"
+        #: The stubs as exported bash functions, for `run`'s environment.
+        self.fns = {}
+        #: Source the house tui/lib.sh (when present) rather than the stand-in.
+        self.real_tui = False
 
         # `timeout <ceiling> <cmd> model-eval --model M --suite full`.
-        _stub(
+        stub(
             self.bin,
             "timeout",
             "shift\n"
-            'model=""\n'
+            'local model="" line="" rc=0\n'
             "while [ $# -gt 0 ]; do\n"
             '  if [ "$1" = "--model" ] && [ $# -ge 2 ]; then model="$2"; shift 2; continue; fi\n'
             "  shift\n"
             "done\n"
             'printf "eval %s\\n" "$model" >> "$FAKE_MARKER"\n'
-            'cat "$FAKE_EVAL_DIR/$model.out" 2>/dev/null\n'
-            "rc=0\n"
-            'if [ -f "$FAKE_EVAL_DIR/$model.rc" ]; then rc=$(cat "$FAKE_EVAL_DIR/$model.rc"); fi\n'
-            'exit "$rc"',
+            'if [ -f "$FAKE_EVAL_DIR/$model.out" ]; then\n'
+            '  while IFS= read -r line || [ -n "$line" ]; do printf "%s\\n" "$line"; done'
+            ' < "$FAKE_EVAL_DIR/$model.out"\n'
+            "fi\n"
+            'if [ -f "$FAKE_EVAL_DIR/$model.rc" ]; then\n'
+            '  read -r rc < "$FAKE_EVAL_DIR/$model.rc" || :\n'
+            "fi\n"
+            'return "$rc"',
+            self.fns,
         )
-        _stub(
+        stub(
             self.bin,
             "sysctl",
-            'printf "pressure\\n" >> "$FAKE_MARKER"\nprintf "%s\\n" "$FAKE_SWAPUSAGE"\n',
+            'printf "pressure\\n" >> "$FAKE_MARKER"\nprintf "%s\\n" "$FAKE_SWAPUSAGE"',
+            self.fns,
         )
-        _stub(self.bin, "vm_stat", 'cat "$FAKE_VMSTAT"\n')
-        _stub(self.bin, "top", "echo 'stub top: no RSS here'\n")
-        _stub(self.bin, "sleep", "exit 0\n")
+        stub(
+            self.bin,
+            "vm_stat",
+            'local line=""\n'
+            'while IFS= read -r line || [ -n "$line" ]; do printf "%s\\n" "$line"; done'
+            ' < "$FAKE_VMSTAT"',
+            self.fns,
+        )
+        stub(self.bin, "top", "echo 'stub top: no RSS here'", self.fns)
+        stub(self.bin, "sleep", "return 0", self.fns)
         # Insurance rather than a reachable path: no test may ever SIGNAL a real
         # process. osaurus_one.sh, the sibling that does `kill`, is stubbed whole.
-        _stub(self.bin, "kill", "exit 1\n")
+        # A file only: as a function it would shadow bash's `kill` builtin, which a
+        # PATH stub never did.
+        stub(self.bin, "kill", "return 1")
         # A sweep is "running" for the first FAKE_PGREP_BUSY polls, then not — so the
         # wait loop can be asserted by the ORDER of calls, without 60s per poll.
-        _stub(
+        stub(
             self.bin,
             "pgrep",
             'printf "pgrep\\n" >> "$FAKE_MARKER"\n'
-            "n=0\n"
-            '[ -f "$FAKE_POLLS" ] && n=$(cat "$FAKE_POLLS")\n'
+            "local n=0\n"
+            'if [ -f "$FAKE_POLLS" ]; then read -r n < "$FAKE_POLLS" || :; fi\n'
             "n=$((n + 1))\n"
             'printf "%s\\n" "$n" > "$FAKE_POLLS"\n'
-            '[ "$n" -le "$FAKE_PGREP_BUSY" ] && exit 0\n'
-            "exit 1\n",
+            '[ "$n" -gt "$FAKE_PGREP_BUSY" ] || return 0\n'
+            "return 1",
+            self.fns,
         )
-        self.server = _stub(
+        self.server = stub(
             self.bin,
             "osaurus_one.sh",
-            'printf "server %s\\n" "$*" >> "$FAKE_MARKER"\nexit "${FAKE_SERVER_RC:-0}"',
+            'printf "server %s\\n" "$*" >> "$FAKE_MARKER"\nreturn "${FAKE_SERVER_RC:-0}"',
         )
 
     def plan(self, model, rows=23, rc=0):
@@ -180,7 +172,7 @@ class Rerun:
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "TMPDIR": str(self.tmp),
             "NO_COLOR": "1",
-            "GOH_DIR": _tui_dir(self.root),
+            "GOH_DIR": tui_dir(self.root, self.real_tui),
             "SWEEP_STATUS": str(self.status),
             "RERUN_LOGDIR": str(self.logs),
             "ZTOOLS_OSAURUS_ONE": str(self.server),
@@ -194,6 +186,7 @@ class Rerun:
             "FAKE_POLLS": str(self.polls),
         }
         env.pop("ZTOOLS_GPU_LOCK_OWNER", None)
+        env.update(self.fns)
         env.update(extra_env or {})
         return subprocess.run(
             ["bash", str(SCRIPT), *args],
@@ -336,6 +329,17 @@ class TestThePressureGate:
         assert "exhausted" in out and "only 4GB available" in out
         assert rerun.evaluated() == []
 
+    def test_an_unreadable_pressure_reading_refuses(self, rerun):
+        """No `used =` figure is no reading: measuring anyway is the fail-open this gate
+        exists to prevent (the old empty value made the verdict a syntax error)."""
+        rerun.install([_row("TRUNCATED", "nemotron")])
+        rerun.plan("nemotron")
+        rerun.swap = "vm.swapusage: unavailable"
+        r = rerun.run()
+        assert r.returncode != 0
+        assert "could not read the memory pressure" in rerun.all_output(r)
+        assert rerun.evaluated() == []
+
     def test_the_ceilings_are_overridable(self, rerun):
         """The thresholds are env knobs, so they are live knobs — pinned here rather
         than assumed."""
@@ -462,3 +466,15 @@ class TestTheSandboxHolds:
         assert r.returncode == 1, rerun.all_output(r)
         assert "thrashing" in rerun.all_output(r)
         assert "command not found" not in rerun.all_output(r)
+
+    def test_the_house_tui_drives_a_whole_rerun(self, rerun):
+        """The real output path, once: the house tui/lib.sh (when this machine has it),
+        the pressure read, an eval and the row it appends."""
+        rerun.real_tui = True
+        rerun.install([_row("TRUNCATED", "nemotron")])
+        rerun.plan("nemotron", rows=23)
+        r = rerun.run()
+        assert r.returncode == 0, rerun.all_output(r)
+        assert "no pressure" in rerun.all_output(r)
+        assert rerun.last("nemotron")["state"] == "DONE"
+        assert rerun.tasks_of("nemotron") == 23

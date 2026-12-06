@@ -23,7 +23,8 @@
 # completes no task inside MODEL_STALL_SECONDS regardless of what any timeout believes.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+_rerun_dir=${BASH_SOURCE[0]%/*}; [ "$_rerun_dir" != "${BASH_SOURCE[0]}" ] || _rerun_dir=.   # no dirname process
+ROOT="$(cd "$_rerun_dir/.." && pwd -P)"
 cd "$ROOT"
 GOH="${GOH_DIR:-$HOME/Projects/gates_of_heck}"
 
@@ -118,14 +119,32 @@ for MODEL in "${MODELS[@]}"; do
   # A floor on free+available is kept only to catch outright exhaustion.
   # Pressure read in shell (the Python/psutil probe retired 2026-09-13 with the
   # Python runtime): swap from sysctl, compressor and free+inactive from vm_stat,
-  # 16 KiB pages on Apple silicon.
-  SWAP_GB="$(sysctl -n vm.swapusage | awk '{for(i=1;i<=NF;i++) if($i=="used") {sub(/M$/,"",$(i+2)); printf "%.1f", $(i+2)/1024}}')"
-  _VM="$(vm_stat)"
-  _PAGE="$(printf '%s\n' "$_VM" | awk 'NR==1{gsub(/[^0-9]/,"",$0); print}')"
-  _pages() { printf '%s\n' "$_VM" | awk -v l="$1" -F: 'index($0,l)==1{gsub(/[^0-9]/,"",$2); print $2}'; }
-  CMPR_GB="$(awk -v p="$(_pages 'Pages occupied by compressor')" -v s="$_PAGE" 'BEGIN{printf "%.1f", p*s/1024/1024/1024}')"
-  AVAIL="$(awk -v f="$(_pages 'Pages free')" -v i="$(_pages 'Pages inactive')" -v s="$_PAGE" 'BEGIN{printf "%d", (f+i)*s/1024/1024/1024}')"
-  if awk "BEGIN{exit !($SWAP_GB > ${RERUN_MAX_SWAP_GB:-8} || $CMPR_GB > ${RERUN_MAX_CMPR_GB:-15})}"; then
+  # 16 KiB pages on Apple silicon. ONE awk reads both, each line by its content (the
+  # swap line by `used =`, vm_stat's header by `page size of`, then its `Label: N.`
+  # rows), and prints swap and compressor (GB, one decimal), available GB and the
+  # thrashing verdict, compared on the rounded values the message shows; seven awks
+  # and their subshells a model before (ZT.SPAWNSHELLSTUBS). A reading with no swap
+  # figure or no page size is `unread` and refuses: the old empty SWAP_GB made the
+  # verdict awk a syntax error, which read as "not thrashing". `&&`: a failed sysctl
+  # fails the read under pipefail.
+  _PRESSURE="$( { sysctl -n vm.swapusage && vm_stat; } | awk \
+    -v max_swap="${RERUN_MAX_SWAP_GB:-8}" -v max_cmpr="${RERUN_MAX_CMPR_GB:-15}" '
+    / used = / { for (i = 1; i <= NF; i++) if ($i == "used") { v = $(i + 2); sub(/M$/, "", v); swap = v / 1024; read = 1 }; next }
+    /page size of/ { page = $0; gsub(/[^0-9]/, "", page); next }
+    { split($0, kv, ":"); n = kv[2]; gsub(/[^0-9]/, "", n) }
+    index($0, "Pages occupied by compressor") == 1 { cmpr = n }
+    index($0, "Pages free") == 1 { free = n }
+    index($0, "Pages inactive") == 1 { inactive = n }
+    END {
+      if (!read || page + 0 == 0) { print "- - 0 unread"; exit }
+      gb = 1024 * 1024 * 1024
+      s = sprintf("%.1f", swap); c = sprintf("%.1f", cmpr * page / gb)
+      printf "%s %s %d %d\n", s, c, (free + inactive) * page / gb, (s + 0 > max_swap + 0 || c + 0 > max_cmpr + 0)
+    }')"
+  read -r SWAP_GB CMPR_GB AVAIL THRASHING <<< "$_PRESSURE"
+  [ "$THRASHING" != unread ] \
+    || die "could not read the memory pressure (sysctl vm.swapusage, vm_stat); refusing to measure"
+  if [ "$THRASHING" = 1 ]; then
     echo "  top RSS:"; top -l 1 -o mem -n 5 -stats command,mem 2>/dev/null | tail -5 | sed 's/^/    /'
     echo "  RSS HIDES A COMPRESSED LEAK -- the 31GB one showed 0.55GB of RSS."
     echo "  Find it with:  top -l 1 -o mem -n 10 -stats pid,command,mem,cmprs"
@@ -136,12 +155,12 @@ for MODEL in "${MODELS[@]}"; do
 
   LOG="$LOGDIR/rerun-$MODEL.log"
   info "running $MODEL, ceiling ${CEILING}s, log: $LOG"
-  START=$(date +%s)
+  START=${EPOCHSECONDS:-$(date +%s)}   # the clock in process on bash 5
   set +e
   timeout "$CEILING" "${ZTOOLS_BIN:-/opt/homebrew/bin/ztools}" model-eval --model "$MODEL" --suite full >"$LOG" 2>&1
   CODE=$?
   set -e
-  ELAPSED=$(( $(date +%s) - START ))
+  ELAPSED=$(( ${EPOCHSECONDS:-$(date +%s)} - START ))
 
   # Count DISTINCT task names that reported a score. Counting lines over-counts retries;
   # counting only the ok marker under-counts, since a warn or a fail is still a score.
@@ -154,10 +173,11 @@ for MODEL in "${MODELS[@]}"; do
   # scoring anything produces an empty log, so the trigger was precisely the case this
   # script exists for: it exited 1 at the count, recorded NOTHING, and never reached the
   # second model in its list. `DONE_COUNT=${DONE_COUNT:-0}` sat on the next line as
-  # unreachable code. `wc -l` prints 0 for empty input, so isolating grep's exit status
-  # is all it takes to make the count a value again.
-  DONE_COUNT="$( { grep -aoE '^\| [a-z_0-9]+ \| [0-9]+ \| ' "$LOG" 2>/dev/null || true; } \
-                 | sed -E 's/^\| ([a-z_0-9]+) .*/\1/' | sort -u | wc -l | tr -d ' ')"
+  # unreachable code. One awk now matches, dedups on the name ($2) and counts, printing
+  # 0 for empty input and exiting 0 when nothing matched (the grep | sed | sort -u | wc
+  # | tr pipeline was five programs a model: ZT.SPAWNSHELLSTUBS); the `|| true` keeps an
+  # unreadable log a value too.
+  DONE_COUNT="$(awk '/^\| [a-z_0-9]+ \| [0-9]+ \| / && !seen[$2]++ { n++ } END { printf "%d\n", n + 0 }' 2>/dev/null < "$LOG" || true)"
   [[ "$DONE_COUNT" =~ ^[0-9]+$ ]] || DONE_COUNT=0
 
   if [ "$CODE" -eq 124 ]; then

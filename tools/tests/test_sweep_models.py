@@ -23,55 +23,26 @@ The stub `sleep` is a no-op because the sweep's only sleep is a one-second wait 
 REAL child's buffered output to land; a stub child writes its log and exits, so there is
 nothing to wait for and a 1s tax per test buys nothing.
 
-tui/lib.sh is a formatting library in another checkout. These tests use the real one
-when it is present (so the real output path is exercised) and a minimal stand-in when it
-is not, because a state-machine test must not fail because a second checkout is absent —
+tui/lib.sh is a formatting library in another checkout. One test drives the real one
+when it is present (so the real output path is exercised); the rest use a minimal
+stand-in, because a state-machine test must not fail because a second checkout is absent,
+nor pay the house lib's own start-up processes on every run (ZT.SPAWNSHELLSTUBS) —
 the same reason the house `gpu_lock.sh` defines its own helpers. Assertions are substring
 matches, so icons and colour are irrelevant either way.
 """
 
 import os
-import stat
 import subprocess
 from pathlib import Path
 
 import pytest
+from shellstubs import stub, tui_dir
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO / "tools" / "sweep_models.sh"
 
 #: Every sweep driven here settles well inside a minute.
 RUN_TIMEOUT = 90
-
-
-def _stub(root, name, body):
-    path = Path(root) / name
-    path.write_text("#!/usr/bin/env bash\n" + body + "\n")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return path
-
-
-def _stand_in_tui(goh):
-    """A tui/ that exists, so the script's missing-tui path is not what gets tested."""
-    tui = Path(goh) / "tui"
-    tui.mkdir(parents=True, exist_ok=True)
-    (tui / "lib.sh").write_text(
-        "#!/usr/bin/env bash\n"
-        "info() { printf '%s\\n' \"$*\" >&2; }\n"
-        "ok() { printf '%s\\n' \"$*\" >&2; }\n"
-        "warn() { printf '%s\\n' \"$*\" >&2; }\n"
-        "err() { printf '%s\\n' \"$*\" >&2; }\n"
-        'die() { err "$1"; exit "${2:-1}"; }\n'
-        "section() { printf '\\n-- %s --\\n' \"$*\" >&2; }\n"
-    )
-    return goh
-
-
-def _tui_dir(tmp_path):
-    real = Path(os.environ.get("GOH_DIR", Path.home() / "Projects" / "gates_of_heck"))
-    if (real / "tui" / "lib.sh").is_file():
-        return str(real)
-    return str(_stand_in_tui(tmp_path / "gates_of_heck"))
 
 
 class Sweep:
@@ -93,46 +64,68 @@ class Sweep:
         self.tmp.mkdir()
         self.server_rc = 0
         self.models = ""
+        #: The stubs as exported bash functions, for `run`'s environment.
+        self.fns = {}
+        #: Source the house tui/lib.sh (when present) rather than the stand-in.
+        self.real_tui = False
 
         # `timeout <duration> <cmd> model-eval --model M --suite full`. Replays a
         # canned stdout and exit code, and records that the model was asked for.
-        _stub(
+        stub(
             self.bin,
             "timeout",
             "shift\n"
-            'model=""\n'
+            'local model="" line="" rc=0\n'
             "while [ $# -gt 0 ]; do\n"
             '  if [ "$1" = "--model" ] && [ $# -ge 2 ]; then model="$2"; shift 2; continue; fi\n'
             "  shift\n"
             "done\n"
             'printf "eval %s\\n" "$model" >> "$FAKE_MARKER"\n'
-            'cat "$FAKE_EVAL_DIR/$model.out" 2>/dev/null\n'
-            "rc=0\n"
-            'if [ -f "$FAKE_EVAL_DIR/$model.rc" ]; then rc=$(cat "$FAKE_EVAL_DIR/$model.rc"); fi\n'
-            'exit "$rc"',
+            'if [ -f "$FAKE_EVAL_DIR/$model.out" ]; then\n'
+            '  while IFS= read -r line || [ -n "$line" ]; do printf "%s\\n" "$line"; done'
+            ' < "$FAKE_EVAL_DIR/$model.out"\n'
+            "fi\n"
+            'if [ -f "$FAKE_EVAL_DIR/$model.rc" ]; then\n'
+            '  read -r rc < "$FAKE_EVAL_DIR/$model.rc" || :\n'
+            "fi\n"
+            'return "$rc"',
+            self.fns,
         )
         # The model list comes over HTTP (GET /v1/models), never the CLI (ZT.OSAURUSSHELL):
         # the stub CLI fails loudly, and curl replays FAKE_MODELS as the server's JSON.
-        _stub(self.bin, "osaurus", 'echo "osaurus CLI called: $*" >&2\nexit 99')
-        _stub(
+        stub(self.bin, "osaurus", 'echo "osaurus CLI called: $*" >&2\nreturn 99', self.fns)
+        stub(
             self.bin,
             "curl",
-            'case "$*" in *"/v1/models"*) ;; *) exit 7 ;; esac\n'
-            'python3 -c \'import json,sys; print(json.dumps({"data": [{"id": l} for l in '
-            'open(sys.argv[1]).read().split()]}))\' "$FAKE_MODELS"',
+            'case "$*" in *"/v1/models"*) ;; *) return 7 ;; esac\n'
+            "local IFS=$' \\t\\n' ids=() id sep=\"\"\n"
+            'read -r -d "" -a ids < "$FAKE_MODELS" || :\n'
+            "printf '{\"data\": ['\n"
+            'for id in "${ids[@]}"; do printf \'%s{"id": "%s"}\' "$sep" "$id"; sep=", "; done\n'
+            "printf ']}\\n'",
+            self.fns,
         )
-        _stub(self.bin, "sleep", "exit 0")
+        stub(self.bin, "sleep", "return 0", self.fns)
         # Not on this script's path today. They are here so that a test can never read
         # the live machine even if the sweep grows a pressure probe, and so that no test
         # can signal a real process.
-        _stub(self.bin, "sysctl", 'printf "%s\\n" "$FAKE_SWAPUSAGE"\n')
-        _stub(self.bin, "vm_stat", 'cat "$FAKE_VMSTAT"\n')
-        _stub(self.bin, "pgrep", "exit 1")
-        _stub(self.bin, "kill", "exit 1")
-        self.server = _stub(
+        stub(self.bin, "sysctl", 'printf "%s\\n" "$FAKE_SWAPUSAGE"', self.fns)
+        stub(
+            self.bin,
+            "vm_stat",
+            'local line=""\n'
+            'while IFS= read -r line || [ -n "$line" ]; do printf "%s\\n" "$line"; done'
+            ' < "$FAKE_VMSTAT"',
+            self.fns,
+        )
+        stub(self.bin, "pgrep", "return 1", self.fns)
+        # A file only: as a function it would shadow bash's `kill` builtin, which a
+        # PATH stub never did.
+        stub(self.bin, "kill", "return 1")
+        self.server = stub(
             self.bin,
             "osaurus_one.sh",
-            'printf "server %s\\n" "$*" >> "$FAKE_MARKER"\nexit "${FAKE_SERVER_RC:-0}"',
+            'printf "server %s\\n" "$*" >> "$FAKE_MARKER"\nreturn "${FAKE_SERVER_RC:-0}"',
         )
 
     def plan(self, model, rows=2, rc=0):
@@ -153,7 +146,7 @@ class Sweep:
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "TMPDIR": str(self.tmp),
             "NO_COLOR": "1",
-            "GOH_DIR": _tui_dir(self.root),
+            "GOH_DIR": tui_dir(self.root, self.real_tui),
             "SWEEP_STATUS": str(self.status),
             "SWEEP_LOGDIR": str(self.logs),
             "ZTOOLS_OSAURUS_ONE": str(self.server),
@@ -166,6 +159,7 @@ class Sweep:
             "FAKE_VMSTAT": str(self.root / "vm_stat.txt"),
         }
         env.pop("ZTOOLS_GPU_LOCK_OWNER", None)
+        env.update(self.fns)
         env.update(extra_env or {})
         (self.root / "models").write_text(self.models)
         return subprocess.run(
@@ -480,3 +474,15 @@ class TestTheSweepSurvivesItsEnvironment:
         assert _scored_rows(rundir / "bonsai.log") == 23, (
             "the resumed run wrote its log somewhere other than the run it resumed"
         )
+
+    def test_the_house_tui_drives_a_whole_sweep(self, sweep):
+        """The real output path, once: the house tui/lib.sh (when this machine has it)
+        sourced by the re-exec'd snapshot, a model scored and the verdict printed."""
+        sweep.real_tui = True
+        sweep.models = "bonsai\n"
+        sweep.plan("bonsai", rows=23)
+        r = sweep.run()
+        assert r.returncode == 0, sweep.all_output(r)
+        assert "every model completed" in sweep.all_output(r)
+        assert sweep.states("bonsai") == ["DONE"]
+        assert "23 tasks scored" in sweep.all_output(r)
