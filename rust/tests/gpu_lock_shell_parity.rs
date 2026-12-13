@@ -364,9 +364,10 @@ fn house_alive_given(goh: &Path, dir: &Path, live_start: &str) -> bool {
     }
 }
 
-/// ZTOOLS.GPULOCKOWNERPARITY: a live pid whose `ps` gives no start time cannot be told
-/// from a recycled one, and the house calls it dead; a Rust client calling it alive would
-/// wait on a lock the house reclaims. The rest of the table pins the recycled-pid rule.
+/// ZTOOLS.GPULOCKOWNERPARITY: a live pid whose `ps` gives no start time is UNKNOWN, and
+/// the house keeps an unknown held (GOH.ONEREAPER: an unknown never reclaims); a Rust
+/// client calling it dead would break a lock the house still honours. The rest of the
+/// table pins the recycled-pid rule.
 #[test]
 #[serial_test::serial]
 fn rust_reads_an_owner_without_a_start_time_as_the_house_does() {
@@ -382,7 +383,7 @@ fn rust_reads_an_owner_without_a_start_time_as_the_house_does() {
     std::fs::create_dir_all(&dir).unwrap();
     // (recorded start, what ps reports now, the house's verdict)
     let cases = [
-        ("no start time from ps", real.as_str(), "", false),
+        ("no start time from ps", real.as_str(), "", true),
         ("matching start time", real.as_str(), real.as_str(), true),
         (
             "recycled pid",

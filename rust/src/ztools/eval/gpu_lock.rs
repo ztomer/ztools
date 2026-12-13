@@ -148,10 +148,16 @@ pub fn is_owner_alive_by(dir: &Path, live_start: impl FnOnce(u32) -> String) -> 
     }
 
     // A recorded start time is the defence against a recycled pid: the live process must
-    // show the same one. As the house (`_owner_alive`): no start time from `ps` cannot be
-    // told from a recycled pid, so it is not the owner; nothing recorded accepts the pid.
+    // show the same one. As the house (`_owner_alive`, GOH.ONEREAPER 2026-12-07): a start
+    // `ps` could not read is UNKNOWN and keeps the lock held, since an unknown never
+    // reclaims; nothing recorded accepts the pid.
     let recorded = owner.1.trim();
-    recorded.is_empty() || recorded == live_start(pid).trim()
+    if recorded.is_empty() {
+        return true;
+    }
+    let now = live_start(pid);
+    let now = now.trim();
+    now.is_empty() || recorded == now
 }
 
 /// Check whether the lock directory mtime has exceeded the max idle threshold.
