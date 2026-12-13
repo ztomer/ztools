@@ -83,7 +83,7 @@ def test_an_untracked_input_is_not_tracked():
 
 def test_every_workflow_input_is_tracked():
     workflows = sorted(WORKFLOWS.glob("*.yml"))
-    assert [w.name for w in workflows] == ["ci.yml"]
+    assert [w.name for w in workflows] == ["ci.yml", "goh-probe.yml"]
     inputs = {
         (w.name, p) for w in workflows for p in workflow_inputs(w.read_text(encoding="utf-8"))
     }
