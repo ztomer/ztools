@@ -11,6 +11,8 @@ they get no GitHub release (`GOH_RELEASE_BACKFILL_FLOOR=v2.2.0`).
 
 ## Unreleased
 
+- **A hosted run that cannot read gates_of_heck no longer fails (MON.PUBLICCIGOH).** goh is private and this repo is public, so every push went red at job setup before any check ran. A `goh` job (goh's `goh-probe.yml`, written by goh's `install.sh --goh-probe`) asks GitHub first; when it may not read goh, each job that needs goh is skipped with a notice and a summary saying "goh gate NOT RUN -- skipped, not passed". When goh is readable every job runs unchanged; the local pre-push gate stays the record.
+
 ### Fixed
 - **The json slot's canary is fed again (LM.JSONCANARYFEED).** Its only consumer, the weekend planner, has run only by hand since v4.0.0 (ZT.WEEKENDCLI kept it out of routines), so a switched json model's canary got no runs and a json regression went unseen until a bench. `ztools models nightly` now probes an open json canary first: it asks the candidate the bench's `json` task (the planner's own structure prompt and validator) and counts the answer as one canary run (a score under 50 or a run over the 1800 s floor rolls the switch back; an eval that did not run is not counted). Three nights confirm a switch; a hand-run `weekend-plan` still counts too. The night's findings line carries the probe's step.
 
